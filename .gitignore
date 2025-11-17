@@ -1,0 +1,16 @@
+/*
+!Assets/
+Assets/*
+!Assets/dev.nikomaru.vrc/
+!Assets/dev.nikomaru.vrc/**
+!Assets/.gitkeep
+!Packages/
+Packages/*
+!Packages/manifest.json
+!Packages/vpm-manifest.json
+!Packages/packages-lock.json
+!.gitignore
+!~docs/
+!~docs/**
+!.erp
+!Taskfile.yml

@@ -1,0 +1,11 @@
+{
+    "position": 2,
+    "label": " Shader",
+    "link": {
+        "type": "generated-index",
+        "title": "Shader"
+    },
+    "customProps": {
+        "description": "About the Shader"
+    }
+}
