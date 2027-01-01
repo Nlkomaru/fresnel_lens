@@ -1,14 +1,13 @@
 ---
 title: ガラスプリセット一覧
 description: ~scripts/glasses/ に定義されている光学ガラス・樹脂プリセットと品質ノイズパラメータ
-icon: FlaskConical
 ---
 
-`~scripts/glasses/*.yaml` に、屈折率 $n_d$・アッベ数 $V_d$・分散係数（Sellmeier / Cauchy）・Beer–Lambert 吸収係数・製造品質ノイズを定義しています。
+`~scripts/glasses/*.yaml` に、屈折率 n<sub>d</sub>・アッベ数 V<sub>d</sub>・分散係数（Sellmeier / Cauchy）・Beer–Lambert 吸収係数・製造品質ノイズを定義しています。
 
 ## プリセット比較
 
-| ID | 名称 | カテゴリ | $n_d$ | $V_d$ | 分散モデル | 特徴 |
+| ID | 名称 | カテゴリ | n<sub>d</sub> | V<sub>d</sub> | 分散モデル | 特徴 |
 | --- | --- | --- | ---: | ---: | --- | --- |
 | `soda_lime_lighthouse` | Soda-Lime Glass (Lighthouse Fresnel) | `soda-lime` | 1.523 | 60.0 | Cauchy | 灯台フレネルレンズ向けの標準ソーダライムガラス。微量の Fe²⁺ による薄い青緑の吸収 |
 | `n_bk7` | SCHOTT N-BK7 (Borosilicate Crown) | `crown` | 1.51680 | 64.17 | Sellmeier | 高純度ホウケイ酸クラウンガラス。無色に近い透過と低分散 |

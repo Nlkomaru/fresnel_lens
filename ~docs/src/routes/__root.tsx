@@ -1,11 +1,10 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { RootProvider } from "fumadocs-ui/provider/tanstack";
 
-import SearchDialog from "@/components/search";
+import { SmoothScroll } from "@/components/smooth-scroll";
 import { appName } from "@/lib/shared";
-import { translations } from "@/lib/translations";
 
 import appCss from "@/styles/app.css?url";
+import fontsCss from "@/styles/fonts.css?url";
 
 export const Route = createRootRoute({
     head: () => ({
@@ -13,11 +12,15 @@ export const Route = createRootRoute({
             { charSet: "utf-8" },
             { name: "viewport", content: "width=device-width, initial-scale=1" },
             { title: appName },
-            { name: "description", content: "Fresnel lens shader & optical glass research notes for VRChat." },
+            {
+                name: "description",
+                content: "VRChat 向けフレネルレンズシェーダーと光学ガラス研究のドキュメント",
+            },
         ],
         links: [
             { rel: "icon", href: `${import.meta.env.BASE_URL}favicon.ico`, sizes: "any" },
             { rel: "stylesheet", href: appCss },
+            { rel: "stylesheet", href: fontsCss },
         ],
     }),
     component: RootComponent,
@@ -29,10 +32,9 @@ function RootComponent() {
             <head>
                 <HeadContent />
             </head>
-            <body className="flex flex-col min-h-screen">
-                <RootProvider search={{ SearchDialog }} i18n={{ translations }}>
-                    <Outlet />
-                </RootProvider>
+            <body>
+                <SmoothScroll />
+                <Outlet />
                 <Scripts />
             </body>
         </html>

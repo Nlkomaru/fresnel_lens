@@ -14,6 +14,9 @@ export function getRouter() {
         routeTree,
         defaultPreload: "intent",
         scrollRestoration: true,
+        defaultViewTransition: {
+            types: ({ fromLocation, pathChanged }) => (fromLocation && pathChanged ? [] : false),
+        },
         defaultNotFoundComponent: NotFound,
         trailingSlash: "always",
         rewrite: {

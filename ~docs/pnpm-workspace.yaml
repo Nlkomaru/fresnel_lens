@@ -27,4 +27,6 @@ minimumReleaseAgeExclude:
     - vite-plus@1.12.0
 
 allowBuilds:
-  workerd: true
+    workerd: true
+    esbuild: true
+    "@parcel/watcher": true

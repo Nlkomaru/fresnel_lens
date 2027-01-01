@@ -1,4 +1,6 @@
-import tailwindcss from "@tailwindcss/vite";
+import { fileURLToPath } from "node:url";
+
+import pandacss from "@pandacss/dev/postcss";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
@@ -11,8 +13,10 @@ const ignorePatterns = [
     "**/out/**",
     "**/dist/**",
     "**/public/**",
+    "**/assets/fonts/**",
     "**/.source/**",
     "**/.tanstack/**",
+    "**/styled-system/**",
     "**/routeTree.gen.ts",
 ];
 
@@ -50,11 +54,21 @@ export default defineConfig({
         options: { reportUnusedDisableDirectives: "warn" },
         ignorePatterns,
     },
+    css: {
+        postcss: {
+            plugins: [pandacss()],
+        },
+    },
     resolve: {
+        alias: {
+            "styled-system": fileURLToPath(new URL("./styled-system", import.meta.url)),
+        },
         tsconfigPaths: true,
     },
     build: {
         outDir: "dist",
+        // Keep the many small font subsets out of the render-blocking CSS.
+        assetsInlineLimit: 0,
     },
     environments: {
         client: { build: { outDir: "out" } },
@@ -64,16 +78,12 @@ export default defineConfig({
     },
     plugins: lazyPlugins(() => [
         fumadocsMdx(),
-        tailwindcss(),
         tanstackStart({
             prerender: {
                 enabled: true,
                 crawlLinks: true,
-                filter: (page) => {
-                    const path =
-                        basePath && page.path.startsWith(`${basePath}/`) ? page.path.slice(basePath.length) : page.path;
-                    return !/^\/typst(\/|$)/.test(path);
-                },
+                // The report is a PDF in public/, not a page
+                filter: (page) => !page.path.startsWith(`${basePath}/typst/`),
             },
             pages: [
                 { path: "/" },
