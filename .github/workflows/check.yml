@@ -52,6 +52,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # Downloading bpy is as fast as restoring its 400 MB cache
+          enable-cache: false
 
       - name: Verify presets and geometry
         run: uv run --with pyyaml python ~scripts/verify_scripts.py
+
+      - name: Generate meshes with Blender
+        run: |
+          uv run --locked ~scripts/generate_fresnel_lens.py -- \
+            --glass ~scripts/glasses/historical_handcast.yaml --output meshes/fresnel_lens.glb
+          uv run --locked ~scripts/generate_fresnel_lens.py -- --lens-type eyeglass \
+            --glass ~scripts/glasses/eyeglass_mr174.yaml --output meshes/eyeglass_lens.glb
+
+      - name: Upload meshes artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lens-meshes
+          path: meshes/*.glb
+          if-no-files-found: error

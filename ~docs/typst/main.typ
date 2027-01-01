@@ -47,7 +47,7 @@ The glass type is made interchangeable through YAML presets, whose parameters ar
 
 #figure(
   image("figures/fresnel_lens.png"),
-  caption: [Ray-traced Fresnel lens made of hand-cast soda-lime glass],
+  caption: [Fresnel lens made of hand-cast soda-lime glass, rendered in Cycles],
 ) <fig-lens>
 
 = Refraction and Dispersion

@@ -2,6 +2,10 @@ name: Preview Docs
 
 on:
   pull_request:
+  # Only `preview-images` runs here: caches made on main are shared with every PR.
+  push:
+    branches: [main]
+    paths: ["~scripts/**"]
 
 permissions:
   contents: read
@@ -9,7 +13,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: preview-${{ github.event.pull_request.number }}
+  group: preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -87,10 +91,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The images depend only on ~scripts, so other changes reuse the last render.
+      - name: Cache rendered previews
+        id: render-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: preview-artifacts
+          key: lens-previews-${{ hashFiles('*scripts/**') }}
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.render-cache.outputs.cache-hit != 'true'
+        with:
+          # Downloading bpy is as fast as restoring its 400 MB cache
+          enable-cache: false
 
       - name: Render lens previews
-        run: uv run --with pyyaml --with numpy --with pillow python ~scripts/render_previews.py --out-dir preview-artifacts
+        if: steps.render-cache.outputs.cache-hit != 'true'
+        run: uv run --locked ~scripts/render_previews.py --out-dir preview-artifacts
 
       - name: Upload preview images artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

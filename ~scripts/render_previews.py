@@ -1,23 +1,23 @@
-"""Pure-Python PNG preview renderer for Fresnel and eyeglass lenses.
+# /// script
+# requires-python = "==3.13.*"
+# dependencies = ["bpy==5.3.1", "numpy", "pillow", "pyyaml"]
+# ///
+"""PNG preview renderer for Fresnel and eyeglass lenses.
 
 Generates:
-  1. <out-dir>/fresnel_lens.png       -- Shaded 3D Fresnel lens + 2D cross-section inset
+  1. <out-dir>/fresnel_lens.png       -- Cycles render of the Fresnel lens + 2D cross-section inset
   2. <out-dir>/chromatic_aberration.png -- RGB (C/d/F) dispersion raytrace comparison
 
-Requires only numpy, pillow, and pyyaml (no Blender):
-    uv run --with pyyaml --with numpy --with pillow python ~scripts/render_previews.py
+Uses the `bpy` module, so Blender itself is not needed:
+    uv run ~scripts/render_previews.py
 """
 
 from __future__ import annotations
 
 import argparse
 import math
-import os
 import sys
 from pathlib import Path
-
-# The ray tracer runs its own threads; nested BLAS threads only slow it down.
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -33,7 +33,7 @@ from fresnel_geometry import (
     eyeglass_back_radius_from_diopter,
 )
 from glass_config import GlassPreset, load_glass_preset
-from lens_raytracer import LensTracer
+from lens_scene import render_lens
 
 GLASS_DIR = SCRIPT_DIR / "glasses"
 CHART_SUPERSAMPLE = 4
@@ -131,7 +131,6 @@ def _eval_fresnel_height_and_normal(
 
     ri = r_in[idx]
     rt = r_top[idx]
-    ro = r_out[idx]
     zo = z_out[idx]
     zt = z_top_at_r_top[idx]
 
@@ -238,6 +237,8 @@ def render_fresnel_preview(out_path: Path) -> None:
         curvature_radius=0.78,
         rings=7,
         base_thickness=0.055,
+        segments=192,
+        radial_subdivisions=12,
         draft_angle_deg=preset.quality_noise.draft_angle_deg,
     )
 
@@ -247,7 +248,7 @@ def render_fresnel_preview(out_path: Path) -> None:
     draw.text((34, 66), preset.name, fill=TEXT_MUTED, font=_load_font(16))
 
     rw, rh = 890, 680
-    render_img = Image.fromarray(LensTracer(_fresnel_zone_data(params), preset).render(rw, rh))
+    render_img = render_lens(params, preset, rw, rh)
     corner_mask = Image.new("L", (rw, rh), 0)
     ImageDraw.Draw(corner_mask).rounded_rectangle((0, 0, rw - 1, rh - 1), radius=12, fill=255)
     draw.rounded_rectangle((32, 106, 35 + rw, 109 + rh), radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
