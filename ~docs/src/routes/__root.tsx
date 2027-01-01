@@ -16,7 +16,7 @@ export const Route = createRootRoute({
             { name: "description", content: "Fresnel lens shader & optical glass research notes for VRChat." },
         ],
         links: [
-            { rel: "icon", href: `${import.meta.env.BASE_URL}favicon.svg`, type: "image/svg+xml" },
+            { rel: "icon", href: `${import.meta.env.BASE_URL}favicon.ico`, sizes: "any" },
             { rel: "stylesheet", href: appCss },
         ],
     }),

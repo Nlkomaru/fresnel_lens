@@ -15,6 +15,8 @@ Blender (`bpy`) を使って、灯台用フレネルレンズ（半球を水平�
 - `glass_config.py`: YAML 読込・Sellmeier / Cauchy 分散計算・Beer–Lambert 透過率計算（`bpy` 非依存）
 - `fresnel_geometry.py`: フレネル輪帯プロファイルと閉多様体メッシュ生成（`bpy` 非依存）
 - `generate_fresnel_lens.py`: Blender 実行用 CLI（`.glb` / `.gltf` / `.fbx` / `.blend` 出力）
+- `render_previews.py`: プレビュー PNG 生成（`numpy` + `pillow`、Blender 不要）
+- `lens_raytracer.py`: プレビュー用レイトレーサー（屈折・全反射・吸収・コースティクス）
 - `verify_scripts.py`: プリセット整合性・分散計算・メッシュ閉多様体チェック（Blender 不要）
 
 ## 実行方法

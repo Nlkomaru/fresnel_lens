@@ -13,7 +13,7 @@ tasks:
     dir: ~docs
     cmds:
       - mkdir -p public/typst
-      - typst compile typst/main.typ public/typst/fresnel-lens-notes.pdf
+      - typst compile --font-path typst/fonts typst/main.typ public/typst/fresnel-lens-notes.pdf
 
   docs:
     desc: Start docs dev server
