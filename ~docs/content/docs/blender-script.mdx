@@ -1,0 +1,71 @@
+---
+title: Blender スクリプト
+description: ~scripts/generate_fresnel_lens.py によるフレネルレンズ生成と YAML プリセットの差し替え
+icon: Wrench
+---
+
+`~scripts/generate_fresnel_lens.py` を Blender のバックグラウンド実行で呼び出すことで、同心円段付きフレネルレンズの閉多様体メッシュ（`.glb` / `.gltf` / `.fbx` / `.blend`）を生成できます。
+
+## 基本コマンド
+
+```bash
+blender --background --python ~scripts/generate_fresnel_lens.py -- \
+  --glass ~scripts/glasses/soda_lime_lighthouse.yaml \
+  --output Assets/dev.nikomaru.vrc/fresnel_soda_lime.glb \
+  --radius 0.5 \
+  --rings 6 \
+  --segments 64
+```
+
+:::note
+Blender 同梱の Python に `PyYAML` が入っていない場合は、Blender の Python 環境に `pyyaml` をインストールしてください。
+:::
+
+## ガラスプリセットの差し替え
+
+`--glass` に別の YAML ファイルを指定するだけで、光学特性と品質ノイズを切り替えられます。
+
+```bash
+blender --background --python ~scripts/generate_fresnel_lens.py -- \
+  --glass ~scripts/glasses/n_sf11.yaml \
+  --output Assets/dev.nikomaru.vrc/fresnel_nsf11.glb
+```
+
+利用できるプリセット一覧は [ガラスプリセット一覧](/glasses/) を参照してください。
+
+## プリセットと幾何ロジックの検証
+
+Blender を使わずに、YAML プリセットの整合性・分散計算・メッシュ閉多様体チェックを実行できます。
+
+```bash
+uv run --with pyyaml python ~scripts/verify_scripts.py
+```
+
+## YAML スキーマ例
+
+```yaml
+id: soda_lime_lighthouse
+name: Soda-Lime Glass (Lighthouse Fresnel)
+category: soda-lime
+description: >
+  Typical thick soda-lime glass used in coastal lighthouse Fresnel lenses.
+
+optical:
+  n_d: 1.523
+  abbe_d: 60.0
+  cauchy:
+    A: 1.5096
+    B: 0.00462
+    C: 0.0
+  absorption_rgb_per_m: [3.2, 0.9, 1.0]
+  base_tint_rgb: [0.91, 0.98, 0.97]
+
+quality_noise:
+  surface_roughness: 0.025
+  waviness_amplitude: 0.0018
+  waviness_scale: 18.0
+  striae_strength: 0.08
+  bubble_density: 0.02
+  edge_bevel_m: 0.0015
+  draft_angle_deg: 2.0
+```

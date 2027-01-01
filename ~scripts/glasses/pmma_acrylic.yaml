@@ -1,0 +1,24 @@
+id: pmma_acrylic
+name: PMMA Acrylic (Optical Grade)
+category: polymer
+description: >
+  Lightweight optical-grade poly(methyl methacrylate) used in modern thin Fresnel
+  magnifiers and solar concentrators.
+
+optical:
+  n_d: 1.4906
+  abbe_d: 53.2
+  sellmeier:
+    B: [1.1819, 0.0, 0.0]
+    C: [0.011313, 0.0, 0.0]
+  absorption_rgb_per_m: [0.40, 0.32, 0.38]
+  base_tint_rgb: [0.99, 0.995, 0.995]
+
+quality_noise:
+  surface_roughness: 0.018
+  waviness_amplitude: 0.0010
+  waviness_scale: 30.0
+  striae_strength: 0.02
+  bubble_density: 0.002
+  edge_bevel_m: 0.0006
+  draft_angle_deg: 1.5

@@ -10,7 +10,13 @@ Packages/*
 !Packages/vpm-manifest.json
 !Packages/packages-lock.json
 !.gitignore
+!.github/
+!.github/**
 !~docs/
 !~docs/**
+!~scripts/
+!~scripts/**
+__pycache__/
+*.pyc
 !.erp
 !Taskfile.yml

@@ -1,0 +1,97 @@
+name: Preview Docs
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CF_SEND_TELEMETRY: "false"
+  VARLOCK_TELEMETRY_DISABLED: "1"
+
+jobs:
+  preview:
+    if: >-
+      github.actor != 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ~docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: typst-community/setup-typst@fbac17edf51dfb2f55acc53e0519c58fc4c9f597 # v5.3.3
+
+      - name: Install Japanese fonts
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
+        with:
+          working-directory: ~docs
+          node-version-file: .node-version
+          cache: true
+          run-install: |
+            args: ["--frozen-lockfile"]
+
+      - name: Build Typst PDF
+        run: mkdir -p public/typst && typst compile typst/main.typ public/typst/fresnel-lens-notes.pdf
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Load secrets
+        uses: nlkomaru/secret-manager@v2
+        with:
+          project: fresnel-lens
+          env: preview
+          shared-keys: |
+            CLOUDFLARE_ACCOUNT_ID
+            CLOUDFLARE_API_TOKEN
+
+      - name: Upload preview and comment PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/upload.ndjson"
+          pnpm exec varlock run --path deploy/ -- cf workers versions create out \
+            --mode production \
+            --preview-alias "pr-${PR_NUMBER}" \
+            --tag "pr-${PR_NUMBER}" \
+            --message "PR #${PR_NUMBER} (${HEAD_SHA::8})"
+          result="$(jq -c 'select(.type == "version-upload")' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
+          latest="$(jq -re '.preview_alias_url' <<<"$result")"
+          commit="$(jq -re '.version_url // .preview_url' <<<"$result")"
+          {
+            printf '### Preview\n\n'
+            printf -- '- Docs: %s\n' "$latest"
+            printf -- '- Typst PDF: %s/typst/fresnel-lens-notes.pdf\n' "${latest%/}"
+            printf -- '- Version URL: %s\n' "$commit"
+            printf -- '- Artifacts: `lens-preview-images` (`fresnel_lens.png`, `chromatic_aberration.png`)\n'
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/comment.md" --edit-last --create-if-none
+
+  preview-images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Render lens previews
+        run: uv run --with pyyaml --with numpy --with pillow python ~scripts/render_previews.py --out-dir preview-artifacts
+
+      - name: Upload preview images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lens-preview-images
+          path: preview-artifacts/*.png

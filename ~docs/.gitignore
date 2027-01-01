@@ -1,28 +1,28 @@
 # Dependencies
-/node_modules
+node_modules/
 
-# Production
-/build
+# Build output
+out/
+dist/
+.output/
+.cloudflare/
 
-# Generated files
-.docusaurus
-.cache-loader
+# Generated source
+.source/
+.tanstack/
 
-# Misc
+# Generated docs (CI-generated)
+public/typst/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
 .DS_Store
+Thumbs.db
+
+# Environment
+.env
 .env.local
-.env.development.local
-.env.test.local
 .env.production.local
-
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-## Panda
-styled-system
-styled-system-studio
-
-.idea
-
-static/dokka/**

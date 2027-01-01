@@ -1,0 +1,29 @@
+id: soda_lime_lighthouse
+name: Soda-Lime Glass (Lighthouse Fresnel)
+category: soda-lime
+description: >
+  Typical thick soda-lime glass used in coastal lighthouse Fresnel lenses.
+  Contains trace Fe2+ iron impurities producing a subtle blue-green tint in thick sections.
+
+optical:
+  n_d: 1.523
+  abbe_d: 60.0
+  # Cauchy approximation fitted for standard architectural/optical soda-lime glass (lambda in um)
+  cauchy:
+    A: 1.5096
+    B: 0.00462
+    C: 0.0
+  # Beer-Lambert absorption coefficients per meter [R, G, B]
+  # Red is absorbed most strongly by Fe2+, yielding blue-green coloration as thickness grows.
+  absorption_rgb_per_m: [3.2, 0.9, 1.0]
+  # Optional transmission base color tint (multiplied cleanly in shader/BSDF)
+  base_tint_rgb: [0.91, 0.98, 0.97]
+
+quality_noise:
+  surface_roughness: 0.025
+  waviness_amplitude: 0.0018
+  waviness_scale: 18.0
+  striae_strength: 0.08
+  bubble_density: 0.02
+  edge_bevel_m: 0.0015
+  draft_angle_deg: 2.0

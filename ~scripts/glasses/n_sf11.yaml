@@ -1,0 +1,24 @@
+id: n_sf11
+name: SCHOTT N-SF11 (Dense Flint Glass)
+category: dense-flint
+description: >
+  High-index, high-dispersion dense flint glass producing strong Fresnel reflections
+  and vivid prismatic dispersion (fire) at steep ring angles.
+
+optical:
+  n_d: 1.78472
+  abbe_d: 25.68
+  sellmeier:
+    B: [1.73759695, 0.313747346, 1.89878101]
+    C: [0.013188707, 0.0623068142, 155.23629]
+  absorption_rgb_per_m: [0.55, 0.45, 0.95]
+  base_tint_rgb: [0.995, 0.99, 0.95]
+
+quality_noise:
+  surface_roughness: 0.008
+  waviness_amplitude: 0.0003
+  waviness_scale: 22.0
+  striae_strength: 0.015
+  bubble_density: 0.0
+  edge_bevel_m: 0.0005
+  draft_angle_deg: 1.0
