@@ -25,8 +25,8 @@
 ))
 
 #figure(
-  image("figures/meiji_mura_lighthouse.png"),
-  caption: [A small lamp with a Fresnel lens @meijimura_lighthouse],
+  image("figures/lighthouse_lens.jpg"),
+  caption: [A lighthouse Fresnel lens at Museum Meiji-Mura @meijimura_lighthouse (photo by the author)],
 ) <fig-lamp>
 
 = Introduction
