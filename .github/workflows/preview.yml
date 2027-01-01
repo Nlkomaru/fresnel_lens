@@ -81,13 +81,22 @@ jobs:
             --tag "pr-${PR_NUMBER}" \
             --message "PR #${PR_NUMBER} (${HEAD_SHA::8})"
           result="$(jq -c 'select(.type == "version-upload")' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
-          latest="$(jq -re '.preview_alias_url' <<<"$result")"
-          commit="$(jq -re '.version_url // .preview_url' <<<"$result")"
+          if [ -z "$result" ]; then
+            echo "No version-upload entry found in $WRANGLER_OUTPUT_FILE_PATH"
+            cat "$WRANGLER_OUTPUT_FILE_PATH" || true
+            exit 1
+          fi
+          latest="$(jq -r '.preview_alias_url // empty' <<<"$result")"
+          commit="$(jq -r '.version_url // .preview_url // empty' <<<"$result")"
+          if [ -z "$latest" ] && [ -z "$commit" ]; then
+            echo "No preview URL found in version-upload output: $result"
+            exit 1
+          fi
           {
             printf '### Preview\n\n'
-            printf -- '- Docs: %s\n' "$latest"
-            printf -- '- Typst PDF: %s/typst/fresnel-lens-notes.pdf\n' "${latest%/}"
-            printf -- '- Version URL: %s\n' "$commit"
+            [ -n "$latest" ] && printf -- '- Docs: %s\n' "$latest"
+            [ -n "$latest" ] && printf -- '- Typst PDF: %s/typst/fresnel-lens-notes.pdf\n' "${latest%/}"
+            [ -n "$commit" ] && printf -- '- Version URL: %s\n' "$commit"
             printf -- '- Artifacts: `lens-preview-images` (`fresnel_lens.png`, `chromatic_aberration.png`)\n'
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/comment.md" --edit-last --create-if-none
