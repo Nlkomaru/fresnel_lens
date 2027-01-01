@@ -4,12 +4,12 @@ description: ~scripts/generate_fresnel_lens.py によるフレネルレンズ生
 icon: Wrench
 ---
 
-`~scripts/generate_fresnel_lens.py` を Blender のバックグラウンド実行で呼び出すことで、同心円段付きフレネルレンズの閉多様体メッシュ（`.glb` / `.gltf` / `.fbx` / `.blend`）を生成できます。
+`~scripts/generate_fresnel_lens.py` を `uv` で実行すると、同心円段付きフレネルレンズの閉多様体メッシュ（`.glb` / `.gltf` / `.fbx` / `.blend`）を生成できます。
 
 ## 基本コマンド
 
 ```bash
-blender --background --python ~scripts/generate_fresnel_lens.py -- \
+uv run ~scripts/generate_fresnel_lens.py -- \
   --glass ~scripts/glasses/soda_lime_lighthouse.yaml \
   --output Assets/dev.nikomaru.vrc/fresnel_soda_lime.glb \
   --radius 0.5 \
@@ -18,7 +18,7 @@ blender --background --python ~scripts/generate_fresnel_lens.py -- \
 ```
 
 :::note
-Blender 同梱の Python に `PyYAML` が入っていない場合は、Blender の Python 環境に `pyyaml` をインストールしてください。
+PyPI の `bpy`（Blender の Python モジュール版）を使うため、Blender 本体のインストールは不要です。初回は約 430 MB のダウンロードが入ります。
 :::
 
 ## ガラスプリセットの差し替え
@@ -26,7 +26,7 @@ Blender 同梱の Python に `PyYAML` が入っていない場合は、Blender �
 `--glass` に別の YAML ファイルを指定するだけで、光学特性と品質ノイズを切り替えられます。
 
 ```bash
-blender --background --python ~scripts/generate_fresnel_lens.py -- \
+uv run ~scripts/generate_fresnel_lens.py -- \
   --glass ~scripts/glasses/n_sf11.yaml \
   --output Assets/dev.nikomaru.vrc/fresnel_nsf11.glb
 ```
@@ -35,7 +35,7 @@ blender --background --python ~scripts/generate_fresnel_lens.py -- \
 
 ## プリセットと幾何ロジックの検証
 
-Blender を使わずに、YAML プリセットの整合性・分散計算・メッシュ閉多様体チェックを実行できます。
+`bpy` を使わずに、YAML プリセットの整合性・分散計算・メッシュ閉多様体チェックを実行できます。
 
 ```bash
 uv run --with pyyaml python ~scripts/verify_scripts.py

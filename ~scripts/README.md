@@ -14,17 +14,20 @@ Blender (`bpy`) を使って、灯台用フレネルレンズ（半球を水平�
   - `historical_handcast.yaml`: 気泡・脈理・表面うねりが大きめの歴史的鋳造ガラス
 - `glass_config.py`: YAML 読込・Sellmeier / Cauchy 分散計算・Beer–Lambert 透過率計算（`bpy` 非依存）
 - `fresnel_geometry.py`: フレネル輪帯プロファイルと閉多様体メッシュ生成（`bpy` 非依存）
-- `generate_fresnel_lens.py`: Blender 実行用 CLI（`.glb` / `.gltf` / `.fbx` / `.blend` 出力）
-- `render_previews.py`: プレビュー PNG 生成（`numpy` + `pillow`、Blender 不要）
-- `lens_raytracer.py`: プレビュー用レイトレーサー（屈折・全反射・吸収・コースティクス）
+- `generate_fresnel_lens.py`: メッシュ生成 CLI（`.glb` / `.gltf` / `.fbx` / `.blend` 出力）
+- `render_previews.py`: プレビュー PNG 生成（レンズ画像は Cycles、色収差図は `numpy` の光線追跡）
+- `lens_scene.py`: プレビュー用の Cycles シーン（照明・床・気泡）
 - `verify_scripts.py`: プリセット整合性・分散計算・メッシュ閉多様体チェック（Blender 不要）
 
 ## 実行方法
 
-### Blender でフレネルレンズを生成
+スクリプトは PyPI の [`bpy`](https://pypi.org/project/bpy/)（Blender の Python モジュール版）で動くため、Blender 本体のインストールは不要です。  
+初回は `bpy` のダウンロード（約 430 MB）が入ります。依存を変えたときは `uv lock --script <ファイル>` でロックを更新してください。
+
+### フレネルレンズを生成
 
 ```bash
-blender --background --python ~scripts/generate_fresnel_lens.py -- \
+uv run ~scripts/generate_fresnel_lens.py -- \
   --glass ~scripts/glasses/soda_lime_lighthouse.yaml \
   --output Assets/dev.nikomaru.vrc/fresnel_soda_lime.glb \
   --radius 0.5 \
@@ -35,14 +38,18 @@ blender --background --python ~scripts/generate_fresnel_lens.py -- \
 ガラスを差し替える場合は `--glass` を変更します。
 
 ```bash
-blender --background --python ~scripts/generate_fresnel_lens.py -- \
+uv run ~scripts/generate_fresnel_lens.py -- \
   --glass ~scripts/glasses/n_sf11.yaml \
   --output Assets/dev.nikomaru.vrc/fresnel_nsf11.glb
 ```
 
-> Blender 同梱の Python に `PyYAML` が無い場合は、Blender の Python に対して `pyyaml` をインストールしてください。
+### プレビュー画像を生成
 
-### Blender なしでプリセット・幾何ロジックを検証
+```bash
+uv run ~scripts/render_previews.py --out-dir previews
+```
+
+### プリセット・幾何ロジックを検証
 
 ```bash
 uv run --with pyyaml python ~scripts/verify_scripts.py
