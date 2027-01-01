@@ -1,12 +1,17 @@
-import { HomeLayout } from "fumadocs-ui/layouts/home";
-import { DefaultNotFound } from "fumadocs-ui/layouts/home/not-found";
+import { Link } from "@tanstack/react-router";
 
-import { baseOptions } from "@/lib/layout.shared";
+import { DocsHeader } from "@/components/docs-shell";
+import { docsRoute } from "@/lib/shared";
 
 export function NotFound() {
     return (
-        <HomeLayout {...baseOptions()}>
-            <DefaultNotFound />
-        </HomeLayout>
+        <>
+            <DocsHeader />
+            <main className="docs-not-found docs-prose">
+                <h1 className="docs-not-found-title">ページが見つかりません</h1>
+                <p className="docs-not-found-copy">URL が移動または削除された可能性があります。</p>
+                <Link to={docsRoute}>ドキュメントのトップへ戻る</Link>
+            </main>
+        </>
     );
 }

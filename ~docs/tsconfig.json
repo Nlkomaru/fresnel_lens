@@ -1,6 +1,6 @@
 {
     "include": ["**/*.ts", "**/*.tsx"],
-    "exclude": ["node_modules", "out", "dist"],
+    "exclude": ["node_modules", "out", "dist", "styled-system"],
     "compilerOptions": {
         "strict": true,
         "esModuleInterop": true,
@@ -16,7 +16,8 @@
         "allowJs": true,
         "forceConsistentCasingInFileNames": true,
         "paths": {
-            "@/*": ["./src/*"]
+            "@/*": ["./src/*"],
+            "styled-system/*": ["./styled-system/*"]
         },
         "noEmit": true
     }

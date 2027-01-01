@@ -7,12 +7,13 @@ dist/
 .output/
 .cloudflare/
 
+# Typst report
+public/typst/
+
 # Generated source
 .source/
 .tanstack/
-
-# Generated docs (CI-generated)
-public/typst/
+styled-system/
 
 # IDE
 .idea/
@@ -20,7 +21,6 @@ public/typst/
 
 # OS
 .DS_Store
-Thumbs.db
 
 # Environment
 .env
