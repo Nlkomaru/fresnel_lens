@@ -2,17 +2,33 @@
 
 version: '3'
 
-vars:
-  GREETING: Hello, World!
-
 tasks:
   default:
     cmds:
-      - echo "{{.GREETING}}"
-    silent: true
-  docs:
-    dir: ~docs
-    cmds:
-      - pnpm run start
+      - task --list
     silent: true
 
+  typst:
+    desc: Compile Typst optical glass notes to PDF
+    dir: ~docs
+    cmds:
+      - mkdir -p public/typst
+      - typst compile typst/main.typ public/typst/fresnel-lens-notes.pdf
+
+  docs:
+    desc: Start docs dev server
+    dir: ~docs
+    cmds:
+      - pnpm run dev
+
+  docs:build:
+    desc: Build Typst PDF and docs site
+    deps: [typst]
+    dir: ~docs
+    cmds:
+      - pnpm run build
+
+  verify:
+    desc: Verify glass YAML presets and Fresnel mesh geometry
+    cmds:
+      - uv run --with pyyaml python ~scripts/verify_scripts.py

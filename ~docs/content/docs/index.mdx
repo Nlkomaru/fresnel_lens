@@ -1,0 +1,18 @@
+---
+title: Fresnel Lens Docs
+description: VRChat 向けフレネルレンズシェーダーと光学ガラス研究のドキュメント
+icon: BookOpen
+---
+
+このサイトは、`fresnel_lens` リポジトリにおける **フレネルレンズシェーダー** と **光学ガラス特性** の調査ノート・ツール使い方をまとめたドキュメントです。
+
+## 主なコンテンツ
+
+- [ガラスプリセット一覧](/glasses/): 屈折率・アッベ数・分散モデル・Beer–Lambert 吸収係数・製造品質ノイズの YAML プリセット
+- [Blender スクリプト](/blender-script/): `~scripts/generate_fresnel_lens.py` によるフレネルレンズメッシュ生成とプリセットの差し替え方法
+- [技術ノート (PDF)](/typst/fresnel-lens-notes.pdf): Typst で組版された光学・シェーダーの調査ノート（CI でビルド・配置）
+
+## リポジトリ構成
+
+- `~docs/`: このドキュメントサイト（Fumadocs + TanStack Start）および Typst ソース (`~docs/typst/`)
+- `~scripts/`: Blender (`bpy`) 向けフレネルレンズ生成スクリプトとガラス YAML プリセット (`~scripts/glasses/`)

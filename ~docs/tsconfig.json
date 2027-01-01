@@ -1,14 +1,23 @@
 {
-    // This file is not used in compilation. It is here just for a nice editor experience.
-    "extends": "@docusaurus/tsconfig",
-    "compilerOptions": {
-        "jsx": "react-jsx",
-        "types": ["@docusaurus/module-type-aliases", "node"],
-        "baseUrl": ".",
-        "paths": {
-            "@site/*": ["./*"]
-        }
-    },
     "include": ["**/*.ts", "**/*.tsx"],
-    "exclude": [".docusaurus", "build"]
+    "exclude": ["node_modules", "out", "dist"],
+    "compilerOptions": {
+        "strict": true,
+        "esModuleInterop": true,
+        "jsx": "react-jsx",
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "lib": ["DOM", "DOM.Iterable", "ES2022"],
+        "types": ["vite-plus/client"],
+        "isolatedModules": true,
+        "resolveJsonModule": true,
+        "skipLibCheck": true,
+        "target": "ES2022",
+        "allowJs": true,
+        "forceConsistentCasingInFileNames": true,
+        "paths": {
+            "@/*": ["./src/*"]
+        },
+        "noEmit": true
+    }
 }

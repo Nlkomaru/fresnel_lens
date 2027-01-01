@@ -1,0 +1,27 @@
+id: eyeglass_mr174
+name: MR-174 Ultra-High-Index (Eyeglass)
+category: ophthalmic-polymer
+description: >
+  Ultra-high-index thiourethane resin (MR-174, index 1.74) for thin, lightweight
+  strong prescription lenses. Its lower Abbe number (V_d = 33.0) produces
+  noticeable chromatic aberration (color fringing) away from the optical center.
+
+optical:
+  n_d: 1.74
+  abbe_d: 33.0
+  # 2-term Cauchy fit matching n_d = 1.74 and V_d = 33.0 (lambda in um)
+  cauchy:
+    A: 1.705986
+    B: 0.011743
+    C: 0.0
+  absorption_rgb_per_m: [0.55, 0.50, 0.85]
+  base_tint_rgb: [0.996, 0.994, 0.985]
+
+quality_noise:
+  surface_roughness: 0.006
+  waviness_amplitude: 0.00015
+  waviness_scale: 36.0
+  striae_strength: 0.01
+  bubble_density: 0.0
+  edge_bevel_m: 0.0003
+  draft_angle_deg: 0.0

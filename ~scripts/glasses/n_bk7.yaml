@@ -1,0 +1,24 @@
+id: n_bk7
+name: SCHOTT N-BK7 (Borosilicate Crown)
+category: crown
+description: >
+  High-purity borosilicate crown glass with ultra-low iron content, high transmittance,
+  and low chromatic dispersion. Standard reference material for precision optics.
+
+optical:
+  n_d: 1.51680
+  abbe_d: 64.17
+  sellmeier:
+    B: [1.03961212, 0.231792344, 1.01046945]
+    C: [0.00600069867, 0.0200179144, 103.560653]
+  absorption_rgb_per_m: [0.12, 0.08, 0.10]
+  base_tint_rgb: [0.995, 0.998, 0.998]
+
+quality_noise:
+  surface_roughness: 0.005
+  waviness_amplitude: 0.0002
+  waviness_scale: 25.0
+  striae_strength: 0.0
+  bubble_density: 0.0
+  edge_bevel_m: 0.0004
+  draft_angle_deg: 0.5

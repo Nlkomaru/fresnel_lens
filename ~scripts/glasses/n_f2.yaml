@@ -1,0 +1,24 @@
+id: n_f2
+name: SCHOTT N-F2 (Flint Glass)
+category: flint
+description: >
+  Standard flint optical glass with elevated refractive index and moderate-to-high
+  chromatic dispersion, suitable for visible rainbow fringing in prism rings.
+
+optical:
+  n_d: 1.62005
+  abbe_d: 36.43
+  sellmeier:
+    B: [1.39757037, 0.159201403, 1.2686543]
+    C: [0.00995906143, 0.0546931752, 119.248346]
+  absorption_rgb_per_m: [0.35, 0.22, 0.30]
+  base_tint_rgb: [0.99, 0.995, 0.99]
+
+quality_noise:
+  surface_roughness: 0.008
+  waviness_amplitude: 0.0003
+  waviness_scale: 22.0
+  striae_strength: 0.01
+  bubble_density: 0.0
+  edge_bevel_m: 0.0005
+  draft_angle_deg: 0.8

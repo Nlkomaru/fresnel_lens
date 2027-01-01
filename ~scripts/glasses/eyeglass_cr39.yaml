@@ -1,0 +1,27 @@
+id: eyeglass_cr39
+name: CR-39 Plastic (Standard Eyeglass)
+category: ophthalmic-polymer
+description: >
+  Standard allylic resin (CR-39, index 1.498) used for everyday prescription
+  eyeglass lenses. Offers high optical clarity and low chromatic aberration
+  thanks to its high Abbe number (V_d = 58.0).
+
+optical:
+  n_d: 1.498
+  abbe_d: 58.0
+  # 2-term Cauchy fit matching n_d = 1.498 and V_d = 58.0 (lambda in um)
+  cauchy:
+    A: 1.484976
+    B: 0.004496
+    C: 0.0
+  absorption_rgb_per_m: [0.35, 0.30, 0.32]
+  base_tint_rgb: [0.992, 0.996, 0.998]
+
+quality_noise:
+  surface_roughness: 0.008
+  waviness_amplitude: 0.0002
+  waviness_scale: 32.0
+  striae_strength: 0.01
+  bubble_density: 0.0
+  edge_bevel_m: 0.0004
+  draft_angle_deg: 0.0
