@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Nikomaru
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Cycles studio scene for the Fresnel lens preview.
 
 Renders the same mesh and glass material that `generate_fresnel_lens.py` exports,

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Nikomaru
+# SPDX-License-Identifier: Apache-2.0
+
 """Pure-Python Fresnel lens profile and watertight revolution mesh builder.
 
 Models a spherical cap sliced horizontally into concentric dioptric rings

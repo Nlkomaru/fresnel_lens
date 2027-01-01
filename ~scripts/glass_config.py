@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Nikomaru
+# SPDX-License-Identifier: Apache-2.0
+
 """YAML glass preset loader and optical dispersion / absorption helpers.
 
 Kept free of `bpy` imports so presets and optical calculations can be validated

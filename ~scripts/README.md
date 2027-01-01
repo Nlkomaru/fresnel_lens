@@ -82,3 +82,8 @@ quality_noise:
   edge_bevel_m: 0.0015      # プリズムエッジの丸み [m]
   draft_angle_deg: 2.0      # 立ち上がり壁の抜き勾配 [deg]
 ```
+
+## ライセンス
+
+`bpy` を使う `generate_fresnel_lens.py`・`lens_scene.py`・`render_previews.py` は [GPL-3.0-or-later](LICENSE-GPL-3.0)、それ以外は [Apache-2.0](../LICENSE) です。
+生成したメッシュと画像に GPL は適用されません。

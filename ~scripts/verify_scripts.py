@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Nikomaru
+# SPDX-License-Identifier: Apache-2.0
+
 """Standalone verification for glass YAML presets and Fresnel mesh geometry.
 
 Runs without Blender:

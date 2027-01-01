@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Nikomaru
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # /// script
 # requires-python = "==3.13.*"
 # dependencies = ["bpy==5.3.1", "pyyaml"]
