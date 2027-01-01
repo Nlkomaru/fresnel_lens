@@ -29,8 +29,10 @@ from fresnel_geometry import (
     eyeglass_back_radius_from_diopter,
 )
 from glass_config import GlassPreset, load_glass_preset
+from lens_raytracer import LensTracer
 
 GLASS_DIR = SCRIPT_DIR / "glasses"
+CHART_SUPERSAMPLE = 4
 
 # Palette
 BG_DARK = (11, 15, 23)
@@ -192,260 +194,6 @@ def _eval_fresnel_height_and_normal(
     return z, nr, nz, is_riser
 
 
-def _studio_env(dirs: np.ndarray) -> np.ndarray:
-    """Procedural softbox studio reflection environment (cool dome + crisp highlights)."""
-    dx, dy, dz = dirs[..., 0], dirs[..., 1], dirs[..., 2]
-    # Vertical gradient from deep slate floor to cool studio ceiling
-    t = np.clip(dz * 0.5 + 0.5, 0.0, 1.0)
-    col = np.stack(
-        [
-            0.03 + 0.14 * t,
-            0.05 + 0.21 * t,
-            0.08 + 0.28 * t,
-        ],
-        axis=-1,
-    )
-    # Key softbox (upper-right-front)
-    key_dir = _normalize(np.array([0.55, -0.45, 0.70]))
-    key_dot = np.maximum(np.sum(dirs * key_dir, axis=-1), 0.0)
-    col += np.array([1.25, 1.22, 1.15]) * (key_dot**18)[..., None]
-    col += np.array([0.55, 0.58, 0.62]) * (key_dot**4)[..., None]
-
-    # Secondary crisp strip softbox (left rim)
-    rim_dir = _normalize(np.array([-0.75, 0.25, 0.60]))
-    rim_dot = np.maximum(np.sum(dirs * rim_dir, axis=-1), 0.0)
-    col += np.array([0.55, 0.88, 1.00]) * (rim_dot**14)[..., None]
-
-    # Overhead ring light band for crisp Fresnel zone separation
-    band = np.exp(-((dz - 0.58) / 0.11) ** 2) * np.clip(dx * 0.4 + 0.65, 0.0, 1.0)
-    col += np.array([0.28, 0.36, 0.42]) * band[..., None]
-    # Subtle warm grazing kick from front-low
-    low_dot = np.maximum(-dy * 0.6 + (1.0 - np.abs(dz)) * 0.4, 0.0)
-    col += np.array([0.08, 0.14, 0.16]) * (low_dot**6)[..., None]
-    return col
-
-
-def _studio_floor(hit_xy: np.ndarray, light_r: np.ndarray | None = None) -> np.ndarray:
-    """Subtle dark architectural studio floor with fine grid lines."""
-    x, y = hit_xy[..., 0], hit_xy[..., 1]
-    r = np.sqrt(x * x + y * y)
-    vignette = np.exp(-(r / 1.45) ** 2)
-    base = np.stack([0.04 + 0.06 * vignette, 0.06 + 0.08 * vignette, 0.09 + 0.11 * vignette], axis=-1)
-
-    grid_spacing = 0.20
-    gx = np.abs(((x / grid_spacing) + 0.5) % 1.0 - 0.5) * grid_spacing
-    gy = np.abs(((y / grid_spacing) + 0.5) % 1.0 - 0.5) * grid_spacing
-    line = (np.minimum(gx, gy) < 0.0045).astype(np.float64) * vignette
-    base += line[..., None] * np.array([0.09, 0.14, 0.18])
-
-    if light_r is not None:
-        # Soft caustic glow concentrated beneath the lens
-        glow = np.exp(-(light_r / 0.38) ** 2) * 0.32
-        base += glow[..., None] * np.array([0.52, 0.88, 0.84])
-    return base
-
-
-def _render_fresnel_3d(
-    width: int,
-    height: int,
-    params: FresnelParams,
-    preset: GlassPreset,
-) -> Image.Image:
-    """Vectorized analytic raytrace of a single Fresnel lens in oblique 3D studio view."""
-    data = _fresnel_zone_data(params)
-    r_max = float(data["r_max"])
-    z_max = float(data["z_max"])
-    z_floor = -0.09
-
-    # Camera: oblique 3/4 view showing both the bull's-eye top and stepped rim
-    cam_pos = np.array([0.0, -1.28, 0.96], dtype=np.float64)
-    target = np.array([0.0, -0.02, 0.055], dtype=np.float64)
-    forward = _normalize(target - cam_pos)
-    right = _normalize(np.cross(forward, np.array([0.0, 0.0, 1.0])))
-    up = np.cross(right, forward)
-
-    fov = 0.60  # vertical half-tan scale
-    aspect = width / height
-    xs = (np.linspace(0.0, 1.0, width) * 2.0 - 1.0) * aspect * fov
-    ys = (1.0 - np.linspace(0.0, 1.0, height) * 2.0) * fov
-    gx, gy = np.meshgrid(xs, ys)
-    dirs = _normalize(
-        forward[None, None, :]
-        + gx[..., None] * right[None, None, :]
-        + gy[..., None] * up[None, None, :]
-    )
-
-    # Background / floor hit
-    t_floor = (z_floor - cam_pos[2]) / np.where(np.abs(dirs[..., 2]) > 1e-6, dirs[..., 2], -1e-6)
-    hit_floor = (dirs[..., 2] < -1e-6) & (t_floor > 0.0)
-    floor_xy = cam_pos[:2] + dirs[..., :2] * np.maximum(t_floor, 0.0)[..., None]
-    floor_r = np.linalg.norm(floor_xy, axis=-1)
-    bg_col = np.where(
-        hit_floor[..., None],
-        _studio_floor(floor_xy, floor_r),
-        _studio_env(dirs) * 0.65,
-    )
-    # Soft contact shadow ring directly underneath the lens base
-    shadow = np.exp(-((floor_r - r_max * 0.96) / 0.08) ** 2) * (floor_r < r_max * 1.15)
-    under = (floor_r < r_max * 1.02).astype(np.float64)
-    bg_col *= (1.0 - 0.35 * under - 0.22 * shadow)[..., None]
-
-    # Ray-cylinder intersection for bounding volume (r <= r_max, 0 <= z <= z_max)
-    ox, oy, oz = cam_pos
-    dx, dy, dz = dirs[..., 0], dirs[..., 1], dirs[..., 2]
-    a = dx * dx + dy * dy
-    b = 2.0 * (ox * dx + oy * dy)
-    c = ox * ox + oy * oy - r_max * r_max
-    disc = b * b - 4.0 * a * c
-    has_cyl = (a > 1e-10) & (disc >= 0.0)
-    sqrt_disc = np.sqrt(np.maximum(disc, 0.0))
-    t_cyl_0 = np.where(has_cyl, (-b - sqrt_disc) / (2.0 * np.maximum(a, 1e-10)), np.inf)
-    t_cyl_1 = np.where(has_cyl, (-b + sqrt_disc) / (2.0 * np.maximum(a, 1e-10)), -np.inf)
-
-    inv_dz = 1.0 / np.where(np.abs(dz) > 1e-8, dz, 1e-8)
-    tz0 = (0.0 - oz) * inv_dz
-    tz1 = (z_max - oz) * inv_dz
-    tz_min = np.minimum(tz0, tz1)
-    tz_max = np.maximum(tz0, tz1)
-
-    t_enter = np.where(has_cyl, np.maximum(np.maximum(t_cyl_0, tz_min), 0.0), 0.0)
-    t_exit = np.where(has_cyl, np.minimum(t_cyl_1, tz_max), 0.0)
-    in_bbox = has_cyl & (t_exit > t_enter)
-
-    # First check outer cylindrical rim hit at t_enter
-    p_enter = cam_pos[None, None, :] + dirs * t_enter[..., None]
-    r_enter = np.sqrt(p_enter[..., 0] ** 2 + p_enter[..., 1] ** 2)
-    z_top_at_enter, _, _, _ = _eval_fresnel_height_and_normal(r_enter, data)
-    hit_rim = (
-        in_bbox
-        & (np.abs(t_enter - np.where(has_cyl, t_cyl_0, 0.0)) < 1e-4)
-        & (p_enter[..., 2] <= z_top_at_enter)
-        & (p_enter[..., 2] >= 0.0)
-    )
-
-    # March ONLY over active pixels inside the bounding cylinder
-    steps = 72
-    t_hit = np.full((height, width), np.inf, dtype=np.float64)
-    hit_top = np.zeros((height, width), dtype=bool)
-    active = in_bbox & (~hit_rim)
-    act_idx = np.flatnonzero(active)
-    if act_idx.size > 0:
-        dx_a = dx.ravel()[act_idx]
-        dy_a = dy.ravel()[act_idx]
-        dz_a = dz.ravel()[act_idx]
-        te_a = t_enter.ravel()[act_idx]
-        tx_a = t_exit.ravel()[act_idx]
-        hit_a = np.zeros(act_idx.size, dtype=bool)
-        t_hit_a = np.full(act_idx.size, np.inf, dtype=np.float64)
-
-        ts_prev = te_a.copy()
-        f_prev = np.ones(act_idx.size, dtype=np.float64)
-        for k in range(1, steps + 1):
-            t_cur = te_a + (tx_a - te_a) * (k / steps)
-            px = ox + dx_a * t_cur
-            py = oy + dy_a * t_cur
-            pz = oz + dz_a * t_cur
-            pr = np.sqrt(px * px + py * py)
-            zs, _, _, _ = _eval_fresnel_height_and_normal(pr, data)
-            f_cur = pz - zs
-            crossed = (~hit_a) & (f_cur <= 0.0) & (f_prev >= 0.0)
-            if np.any(crossed):
-                c_pos = np.flatnonzero(crossed)
-                lo = ts_prev[c_pos].copy()
-                hi = t_cur[c_pos].copy()
-                dxc, dyc, dzc = dx_a[c_pos], dy_a[c_pos], dz_a[c_pos]
-                for _ in range(7):
-                    mid = 0.5 * (lo + hi)
-                    mx = ox + dxc * mid
-                    my = oy + dyc * mid
-                    mz = oz + dzc * mid
-                    mr = np.sqrt(mx * mx + my * my)
-                    mzs, _, _, _ = _eval_fresnel_height_and_normal(mr, data)
-                    below = mz <= mzs
-                    hi = np.where(below, mid, hi)
-                    lo = np.where(below, lo, mid)
-                t_hit_a[c_pos] = 0.5 * (lo + hi)
-                hit_a[c_pos] = True
-                if np.all(hit_a):
-                    break
-            ts_prev = t_cur
-            f_prev = f_cur
-
-        t_hit.ravel()[act_idx] = t_hit_a
-        hit_top.ravel()[act_idx] = hit_a
-
-    hit_any = hit_rim | hit_top
-    t_final = np.where(hit_rim, t_enter, np.where(hit_top, t_hit, 0.0))
-    hp = cam_pos[None, None, :] + dirs * t_final[..., None]
-    hr = np.maximum(np.sqrt(hp[..., 0] ** 2 + hp[..., 1] ** 2), 1e-8)
-    ux = hp[..., 0] / hr
-    uy = hp[..., 1] / hr
-
-    _, nr, nz, is_riser = _eval_fresnel_height_and_normal(hr, data)
-    n_top = np.stack([nr * ux, nr * uy, nz], axis=-1)
-    n_rim = np.stack([ux, uy, np.zeros_like(ux)], axis=-1)
-    normal = _normalize(np.where(hit_rim[..., None], n_rim, n_top))
-
-    # Ensure normal opposes incident ray
-    cos_i_raw = np.sum(dirs * normal, axis=-1, keepdims=True)
-    normal = np.where(cos_i_raw > 0.0, -normal, normal)
-    cos_i = np.clip(-np.sum(dirs * normal, axis=-1), 0.0, 1.0)
-
-    # Schlick Fresnel reflection
-    f0 = preset.optical.fresnel_f0()
-    fresnel = f0 + (1.0 - f0) * (1.0 - cos_i) ** 5
-    refl_dir = _normalize(dirs - 2.0 * np.sum(dirs * normal, axis=-1, keepdims=True) * normal)
-    refl_col = _studio_env(refl_dir)
-
-    # Transmission through slab onto studio floor with Beer-Lambert soda-lime tint
-    eta = 1.0 / preset.optical.n_d
-    refr_dir, _ = _refract_vec(dirs, normal, eta)
-    # Approximate internal optical path to z = 0
-    inv_refr_z = 1.0 / np.where(np.abs(refr_dir[..., 2]) > 1e-4, refr_dir[..., 2], -1e-4)
-    path_in = np.clip((0.0 - hp[..., 2]) * inv_refr_z, 0.02, 1.2)
-    p_bot = hp + refr_dir * path_in[..., None]
-    # Exit bottom flat face (normal = (0, 0, -1))
-    bot_normal = np.broadcast_to(np.array([0.0, 0.0, -1.0]), refr_dir.shape)
-    exit_dir, exit_ok = _refract_vec(refr_dir, -bot_normal, preset.optical.n_d)
-    inv_exit_z = 1.0 / np.where(np.abs(exit_dir[..., 2]) > 1e-4, exit_dir[..., 2], -1e-4)
-    t_to_floor = np.clip((z_floor - 0.0) * inv_exit_z, 0.0, 5.0)
-    fxy = p_bot[..., :2] + exit_dir[..., :2] * t_to_floor[..., None]
-    trans_bg = _studio_floor(fxy, np.linalg.norm(fxy, axis=-1))
-
-    # Beer-Lambert transmittance scaled subtly so thick glass edge glows blue-green
-    ar, ag, ab = preset.optical.absorption_rgb_per_m
-    tint = np.array(preset.optical.base_tint_rgb, dtype=np.float64)
-    att = np.exp(-np.stack([ar, ag, ab], axis=-1)[None, None, :] * (path_in[..., None] * 1.45))
-    # Extra internal edge glow on risers & outer rim (classic lighthouse glass look)
-    edge_glow = np.where(hit_rim | is_riser, 0.36, 0.08)[..., None] * np.array([0.22, 0.72, 0.74])
-    trans_col = trans_bg * tint[None, None, :] * att + edge_glow
-    # Dim TIR zones slightly into internal blue-green reflection
-    trans_col = np.where(exit_ok[..., None], trans_col, _studio_env(-refr_dir) * att * 0.85)
-
-    # Combine reflection + transmission
-    glass_col = refl_col * (fresnel[..., None] * 0.92 + 0.08) + trans_col * (1.0 - fresnel[..., None])
-
-    # Crisp specular sparkle from key light on the concentric rings
-    key_dir = _normalize(np.array([0.55, -0.45, 0.70]))
-    half_v = _normalize(key_dir[None, None, :] - dirs)
-    spec = np.maximum(np.sum(normal * half_v, axis=-1), 0.0) ** 90
-    glass_col += spec[..., None] * np.array([1.2, 1.2, 1.15])
-
-    # Subtle ring-crest highlight where a riser meets a slope
-    if np.any(hit_top):
-        ring_radii: np.ndarray = data["r_out"]  # type: ignore[assignment]
-        min_d = np.min(np.abs(hr[..., None] - ring_radii[None, None, :]), axis=-1)
-        crest = np.exp(-(min_d / 0.0045) ** 2) * hit_top
-        glass_col += crest[..., None] * np.array([0.35, 0.56, 0.62])
-
-    col = np.where(hit_any[..., None], glass_col, bg_col)
-    # Filmic-ish tone mapping + sRGB gamma
-    col = col / (1.0 + col * 0.42)
-    col = np.clip(col, 0.0, 1.0) ** (1.0 / 2.2)
-    arr = (col * 255.0 + 0.5).astype(np.uint8)
-    return Image.fromarray(arr, mode="RGB")
-
-
 def _draw_fresnel_cross_section(
     draw: ImageDraw.ImageDraw,
     box: tuple[int, int, int, int],
@@ -541,17 +289,17 @@ def render_fresnel_preview(out_path: Path) -> None:
     draw.text((34, 24), "Single Fresnel Lens Preview", fill=TEXT_PRIMARY, font=_load_font(30, bold=True))
     draw.text(
         (34, 64),
-        "Soda-Lime Lighthouse Glass  |  Analytical 3D Raytrace + Stepped Dioptric Cross-Section",
+        "Soda-Lime Lighthouse Glass  |  Refraction Raytrace with Caustics + Stepped Dioptric Cross-Section",
         fill=TEXT_MUTED,
         font=_load_font(16),
     )
 
-    # Render 3D panel at 1.5x and downsample for crisp anti-aliasing
     rw, rh = 890, 680
-    render_hi = _render_fresnel_3d(int(rw * 1.5), int(rh * 1.5), params, preset)
-    render_img = render_hi.resize((rw, rh), Image.Resampling.LANCZOS)
-    draw.rounded_rectangle((32, 106, 36 + rw, 110 + rh), radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
-    canvas.paste(render_img, (34, 108))
+    render_img = Image.fromarray(LensTracer(_fresnel_zone_data(params), preset).render(rw, rh))
+    corner_mask = Image.new("L", (rw, rh), 0)
+    ImageDraw.Draw(corner_mask).rounded_rectangle((0, 0, rw - 1, rh - 1), radius=12, fill=255)
+    draw.rounded_rectangle((32, 106, 35 + rw, 109 + rh), radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
+    canvas.paste(render_img, (34, 108), corner_mask)
 
     # Right cross-section + specs panel
     _draw_fresnel_cross_section(draw, (944, 106, 1368, 790), params, preset)
@@ -912,7 +660,8 @@ def render_chromatic_aberration_preview(out_path: Path) -> None:
         fill=ACCENT_CYAN,
         font=_load_font(14),
     )
-    fresnel_img = _trace_fresnel_dispersion(500, fresnel_params, fresnel_preset)
+    fresnel_img = _trace_fresnel_dispersion(500 * CHART_SUPERSAMPLE, fresnel_params, fresnel_preset)
+    fresnel_img = fresnel_img.resize((500, 500), Image.Resampling.BOX)
     canvas.paste(fresnel_img, (62, 166))
     draw.rectangle((62, 166, 562, 666), outline=(58, 72, 96), width=1)
 
@@ -931,18 +680,18 @@ def render_chromatic_aberration_preview(out_path: Path) -> None:
         font=_load_font(14),
     )
 
-    eye_cr39, crop_cr39 = _trace_eyeglass_dispersion(356, cr39_params, cr39_preset)
-    eye_mr174, crop_mr174 = _trace_eyeglass_dispersion(356, mr174_params, mr174_preset)
+    eye_cr39, crop_cr39 = _trace_eyeglass_dispersion(356 * CHART_SUPERSAMPLE, cr39_params, cr39_preset)
+    eye_mr174, crop_mr174 = _trace_eyeglass_dispersion(356 * CHART_SUPERSAMPLE, mr174_params, mr174_preset)
 
     cards = [
         (648, eye_cr39, crop_cr39, cr39_preset, "Low dispersion (CR-39)", ACCENT_GREEN),
         (1118, eye_mr174, crop_mr174, mr174_preset, "High dispersion (MR-174)", ACCENT_RED),
     ]
     for cx, img, crop, preset, subtitle, badge_col in cards:
-        canvas.paste(img, (cx, 168))
+        canvas.paste(img.resize((356, 356), Image.Resampling.BOX), (cx, 168))
         draw.rectangle((cx, 168, cx + 356, 168 + 356), outline=(58, 72, 96), width=1)
         # Zoomed crop preview next to label
-        crop_big = crop.resize((132, 132), Image.Resampling.NEAREST)
+        crop_big = crop.resize((132, 132), Image.Resampling.LANCZOS)
         canvas.paste(crop_big, (cx + 224, 536))
         draw.rectangle((cx + 224, 536, cx + 356, 668), outline=badge_col, width=2)
         draw.text((cx, 540), f"{preset.name.split('(')[0].strip()}", fill=TEXT_PRIMARY, font=_load_font(16, bold=True))
