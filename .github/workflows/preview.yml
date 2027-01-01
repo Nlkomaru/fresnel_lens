@@ -36,21 +36,6 @@ jobs:
 
       - uses: typst-community/setup-typst@fbac17edf51dfb2f55acc53e0519c58fc4c9f597 # v5.3.3
 
-      - name: Cache Japanese font
-        id: font-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/fonts/noto-serif-cjk-jp
-          key: noto-serif-cjk-jp-v1
-
-      - name: Download Japanese font
-        if: steps.font-cache.outputs.cache-hit != 'true'
-        run: |
-          dir="$HOME/.local/share/fonts/noto-serif-cjk-jp"
-          mkdir -p "$dir"
-          curl -fsSL -o "$dir/NotoSerifCJKjp-Regular.otf" "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Serif/OTF/Japanese/NotoSerifCJKjp-Regular.otf"
-          curl -fsSL -o "$dir/NotoSerifCJKjp-Bold.otf" "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Serif/OTF/Japanese/NotoSerifCJKjp-Bold.otf"
-
       - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
           working-directory: ~docs
@@ -60,7 +45,7 @@ jobs:
             args: ["--frozen-lockfile"]
 
       - name: Build Typst PDF
-        run: mkdir -p public/typst && typst compile --font-path "$HOME/.local/share/fonts/noto-serif-cjk-jp" typst/main.typ public/typst/fresnel-lens-notes.pdf
+        run: mkdir -p public/typst && typst compile --font-path typst/fonts typst/main.typ public/typst/fresnel-lens-notes.pdf
 
       - name: Build
         run: pnpm run build
