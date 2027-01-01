@@ -15,6 +15,8 @@ concurrency:
 env:
   CF_SEND_TELEMETRY: "false"
   VARLOCK_TELEMETRY_DISABLED: "1"
+  AWS_EC2_METADATA_DISABLED: "true"
+  PREVIEW_BASE_URL: https://ci.nikomaru.dev/fresnel_lens
 
 jobs:
   preview:
@@ -25,6 +27,10 @@ jobs:
     defaults:
       run:
         working-directory: ~docs
+    outputs:
+      latest_url: ${{ steps.upload.outputs.latest_url }}
+      commit_url: ${{ steps.upload.outputs.commit_url }}
+      version_id: ${{ steps.upload.outputs.version_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -68,9 +74,9 @@ jobs:
             CLOUDFLARE_ACCOUNT_ID
             CLOUDFLARE_API_TOKEN
 
-      - name: Upload preview and comment PR
+      - name: Upload Worker preview version
+        id: upload
         env:
-          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -81,28 +87,18 @@ jobs:
             --tag "pr-${PR_NUMBER}" \
             --message "PR #${PR_NUMBER} (${HEAD_SHA::8})"
           result="$(jq -c 'select(.type == "version-upload")' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
-          if [ -z "$result" ]; then
-            echo "No version-upload entry found in $WRANGLER_OUTPUT_FILE_PATH"
-            cat "$WRANGLER_OUTPUT_FILE_PATH" || true
-            exit 1
-          fi
-          latest="$(jq -r '.preview_alias_url // empty' <<<"$result")"
-          commit="$(jq -r '.version_url // .preview_url // empty' <<<"$result")"
-          version_id="$(jq -r '.version_id // empty' <<<"$result")"
           {
-            printf '### Preview\n\n'
-            if [ -n "$latest" ]; then
-              printf -- '- Docs: %s\n' "$latest"
-              printf -- '- Typst PDF: %s/typst/fresnel-lens-notes.pdf\n' "${latest%/}"
-            fi
-            [ -n "$commit" ] && printf -- '- Version URL: %s\n' "$commit"
-            [ -z "$latest" ] && [ -z "$commit" ] && [ -n "$version_id" ] && printf -- '- Version ID: `%s` (preview URL will appear once `previewUrls: true` is deployed to production)\n' "$version_id"
-            printf -- '- Artifacts: `lens-preview-images` (`fresnel_lens.png`, `chromatic_aberration.png`)\n'
-          } > "$RUNNER_TEMP/comment.md"
-          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/comment.md" --edit-last --create-if-none
+            echo "latest_url=$(jq -r '.preview_alias_url // empty' <<<"$result")"
+            echo "commit_url=$(jq -r '.version_url // .preview_url // empty' <<<"$result")"
+            echo "version_id=$(jq -r '.version_id // empty' <<<"$result")"
+          } >> "$GITHUB_OUTPUT"
 
   preview-images:
     runs-on: ubuntu-latest
+    outputs:
+      fresnel_url: ${{ steps.upload-r2.outputs.fresnel_url }}
+      aberration_url: ${{ steps.upload-r2.outputs.aberration_url }}
+      run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -111,8 +107,88 @@ jobs:
       - name: Render lens previews
         run: uv run --with pyyaml --with numpy --with pillow python ~scripts/render_previews.py --out-dir preview-artifacts
 
-      - name: Upload preview images
+      - name: Upload preview images artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lens-preview-images
           path: preview-artifacts/*.png
+
+      - name: Load R2 preview secrets
+        if: >-
+          github.actor != 'dependabot[bot]'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        uses: nlkomaru/secret-manager@v2
+        with:
+          project: fresnel-lens
+          env: preview
+          shared-keys: |
+            NIKO_CI_AWS_ACCESS_KEY_ID
+            NIKO_CI_AWS_SECRET_ACCESS_KEY
+            NIKO_CI_AWS_REGION
+            NIKO_CI_BUCKET_NAME
+            NIKO_CI_S3_URL
+
+      - name: Upload preview images to ci.nikomaru.dev
+        id: upload-r2
+        if: >-
+          github.actor != 'dependabot[bot]'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          AWS_ACCESS_KEY_ID: ${{ env.NIKO_CI_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ env.NIKO_CI_AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ""
+          AWS_REGION: ${{ env.NIKO_CI_AWS_REGION }}
+          BUCKET_NAME: ${{ env.NIKO_CI_BUCKET_NAME }}
+          S3_URL: ${{ env.NIKO_CI_S3_URL }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          short_sha="${HEAD_SHA:0:7}"
+          for name in fresnel_lens chromatic_aberration; do
+            aws s3 cp "preview-artifacts/${name}.png" \
+              "s3://${BUCKET_NAME}/fresnel_lens/${short_sha}/previews/${name}.png" \
+              --endpoint-url "${S3_URL}" \
+              --content-type image/png \
+              --only-show-errors
+          done
+          {
+            echo "fresnel_url=${PREVIEW_BASE_URL}/${short_sha}/previews/fresnel_lens.png"
+            echo "aberration_url=${PREVIEW_BASE_URL}/${short_sha}/previews/chromatic_aberration.png"
+          } >> "$GITHUB_OUTPUT"
+
+  comment:
+    needs: [preview, preview-images]
+    if: >-
+      always()
+      && github.actor != 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      LATEST_URL: ${{ needs.preview.outputs.latest_url }}
+      COMMIT_URL: ${{ needs.preview.outputs.commit_url }}
+      VERSION_ID: ${{ needs.preview.outputs.version_id }}
+      FRESNEL_URL: ${{ needs.preview-images.outputs.fresnel_url }}
+      ABERRATION_URL: ${{ needs.preview-images.outputs.aberration_url }}
+      RUN_URL: ${{ needs.preview-images.outputs.run_url }}
+    steps:
+      - name: Post PR preview comment
+        run: |
+          {
+            printf '### Preview\n\n'
+            if [ -n "$LATEST_URL" ]; then
+              printf -- '- Docs: %s\n' "$LATEST_URL"
+              printf -- '- Typst PDF: %s/typst/fresnel-lens-notes.pdf\n' "${LATEST_URL%/}"
+            fi
+            [ -n "$COMMIT_URL" ] && printf -- '- Version URL: %s\n' "$COMMIT_URL"
+            [ -z "$LATEST_URL" ] && [ -z "$COMMIT_URL" ] && [ -n "$VERSION_ID" ] && printf -- '- Version ID: `%s` (preview URL appears after `previewUrls: true` is deployed)\n' "$VERSION_ID"
+            printf -- '- Artifacts: [lens-preview-images](%s)\n\n' "$RUN_URL"
+            if [ -n "$FRESNEL_URL" ]; then
+              printf '#### Single Fresnel Lens\n\n![Single Fresnel Lens](%s)\n\n' "$FRESNEL_URL"
+            fi
+            if [ -n "$ABERRATION_URL" ]; then
+              printf '#### Chromatic Aberration\n\n![Chromatic Aberration](%s)\n' "$ABERRATION_URL"
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/comment.md" --edit-last --create-if-none
