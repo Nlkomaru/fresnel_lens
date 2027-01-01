@@ -2,7 +2,8 @@
 
 Traces the exact surfaces described by `fresnel_geometry` (spherical ring slopes,
 drafted risers, rim, flat back) with Snell refraction, total internal reflection
-and Beer-Lambert absorption, once per R/G/B wavelength. The floor lighting
+and Beer-Lambert absorption, once per R/G/B wavelength. Waviness, striae and
+bubbles follow the preset's `quality_noise`. The floor lighting
 (shadow and caustics) comes from photons traced through the same surfaces.
 
 World space is Z-up with the floor at z = 0. Lens space has the optical axis on
@@ -22,7 +23,7 @@ from glass_config import GlassPreset
 MAX_BOUNCES = 12
 EPS = 1e-6
 YAW = math.radians(33.0)
-SUPERSAMPLE = 3
+SUPERSAMPLE = 2
 ROWS_PER_TASK = 4  # small batches keep the ray arrays in CPU cache
 
 # Lights: (direction, right half-size, up half-size, RGB radiance)
@@ -60,9 +61,33 @@ class LensTracer:
         side = np.array([math.cos(YAW), -math.sin(YAW), 0.0])
         self.rot = np.stack([side, np.cross(axis, side), axis])
         self.center = np.array([0.0, 0.0, self.r_max])
+        self._init_imperfections()
         self.caustics = self._trace_caustics()
 
     # --- geometry -------------------------------------------------------
+
+    def _init_imperfections(self) -> None:
+        """Fix the random waves and bubbles so every render is identical."""
+        rng = np.random.default_rng(7)
+        noise = self.preset.quality_noise
+        # Broad surface waves plus fine, one-directional streaks for striae.
+        # Peak slopes are tuned by eye; the presets only give relative strength.
+        waves = _unit(rng.normal(size=(6, 3))) * rng.uniform(0.6, 1.6, (6, 1)) * noise.waviness_scale
+        streaks = np.array([1.0, 0.25, 0.4]) * rng.uniform(40.0, 90.0, (3, 1))
+        self.wave_k = 2.0 * math.pi * np.concatenate([waves, streaks])
+        self.wave_phase = rng.uniform(0.0, 2.0 * math.pi, 9)
+        slope = np.repeat([2.5 * noise.waviness_amplitude, 0.02 * noise.striae_strength], [6, 3])
+        self.wave_slope = _unit(self.wave_k) * slope[:, None]
+
+        count = round(noise.bubble_density * 500)
+        self.bubble_r = 0.0012 + 0.0035 * rng.random(count) ** 3
+        r = 0.94 * self.r_max * np.sqrt(rng.random(count))
+        angle = rng.uniform(0.0, 2.0 * math.pi, count)
+        z = float(self.zones["z_base"]) * rng.uniform(0.15, 0.85, count)
+        self.bubble_c = np.column_stack([r * np.cos(angle), r * np.sin(angle), z])
+
+    def _perturb(self, p: np.ndarray, n: np.ndarray) -> np.ndarray:
+        return _unit(n + np.cos(p @ self.wave_k.T + self.wave_phase) @ self.wave_slope)
 
     def _intersect(self, o: np.ndarray, d: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Closest hit as (distance, outward normal) in lens space; inf on a miss."""
@@ -125,6 +150,30 @@ class LensTracer:
                 for t in ((-b - root) / a, (-b + root) / a):
                     z = oz + t * dz
                     accept(t, (z >= z_base) & (z <= z_top), riser_normal)
+
+            # Bubbles: the glass-side normal points into the bubble. Rays from outside
+            # the lens always reach its surface first, so only inner origins matter.
+            near = np.flatnonzero((oz > -EPS) & (oz < float(zn["z_max"])))
+            if len(self.bubble_r) and near.size:
+                on, dn = o[near], d[near]
+                b = dn @ self.bubble_c.T - _dot(on, dn)[:, None]
+                c = (
+                    _dot(on, on)[:, None]
+                    - 2.0 * (on @ self.bubble_c.T)
+                    + _dot(self.bubble_c, self.bubble_c)
+                    - self.bubble_r**2
+                )
+                disc = b * b - c
+                row, col = np.nonzero(disc > 0.0)
+                root = np.sqrt(disc[row, col])
+                for t in (b[row, col] - root, b[row, col] + root):
+                    # A ray rarely meets two bubbles; visit far ones first so the nearest wins.
+                    order = np.argsort(-t)
+                    order = order[(t[order] > EPS) & (t[order] < best[near[row[order]]])]
+                    idx = near[row[order]]
+                    best[idx] = t[order]
+                    p = o[idx] + d[idx] * t[order, None]
+                    normal[idx] = _unit(self.bubble_c[col[order]] - p)
         return best, normal
 
     def _trace(
@@ -150,6 +199,10 @@ class LensTracer:
             di = d[active]
             p = o[active] + di * t[:, None]
             inside = _dot(di, n) > 0.0
+            wavy = self._perturb(p, n)
+            # Keep the smooth normal where the waves would flip a grazing ray.
+            keep = (_dot(di, wavy) > 0.0) == inside
+            n = np.where(keep[:, None], wavy, n)
             n = np.where(inside[:, None], -n, n)
             weight[active] *= np.where(inside, np.exp(-absorption * t), 1.0)
 
@@ -232,7 +285,7 @@ class LensTracer:
         dz = d[:, 2]
         # Spot glow on the backdrop behind the lens; the rest of the studio stays dark.
         glow = np.exp(-((d[:, 0] / 0.26) ** 2) - ((dz + 0.02) / 0.20) ** 2) * (d[:, 1] > 0.0)
-        backdrop = (0.010, 0.015, 0.024)[c] + (0.24, 0.38, 0.48)[c] * glow
+        backdrop = (0.014, 0.015, 0.017)[c] + (0.50, 0.50, 0.48)[c] * glow
         col = backdrop.copy()
         for direction, half_u, half_v, rgb in SOFTBOXES:
             w = _unit(np.array(direction))
@@ -252,7 +305,7 @@ class LensTracer:
             dist = np.linalg.norm(p, axis=1)
             tile = np.abs((p / 0.25 + 0.5) % 1.0 - 0.5) * 0.25
             line = 1.0 - _smoothstep(0.002, 0.005, tile.min(axis=1))
-            albedo = (0.022, 0.028, 0.038)[c] + (0.13, 0.17, 0.21)[c] * line
+            albedo = (0.030, 0.031, 0.034)[c] + (0.16, 0.165, 0.17)[c] * line
             sun = self._sample_caustics(p, c)
             floor = albedo * (0.25 + 1.6 * sun)
             fade = np.exp(-((dist / 2.2) ** 2))

@@ -12,8 +12,12 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import sys
 from pathlib import Path
+
+# The ray tracer runs its own threads; nested BLAS threads only slow it down.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -46,43 +50,9 @@ ACCENT_GREEN = (108, 240, 132)
 ACCENT_BLUE = (80, 168, 255)
 
 
-def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = (
-        [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-        ]
-        if bold
-        else [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-        ]
-    )
-    for path in candidates:
-        if Path(path).is_file():
-            try:
-                return ImageFont.truetype(path, size)
-            except OSError:
-                continue
-    try:
-        return ImageFont.load_default(size=size)
-    except TypeError:
-        return ImageFont.load_default()
-
-
-def _load_mono_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    for path in (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-    ):
-        if Path(path).is_file():
-            try:
-                return ImageFont.truetype(path, size)
-            except OSError:
-                continue
-    return _load_font(size)
+def _load_font(size: int) -> ImageFont.FreeTypeFont:
+    """Pillow's embedded font, so text has the same width on every machine."""
+    return ImageFont.load_default(size)
 
 
 def _normalize(v: np.ndarray, axis: int = -1) -> np.ndarray:
@@ -200,99 +170,81 @@ def _draw_fresnel_cross_section(
     params: FresnelParams,
     preset: GlassPreset,
 ) -> None:
-    x0, y0, x1, y1 = box
+    """Side panel: true-scale cross-section on top, glass constants below."""
+    x0, y0, x1, _ = box
     draw.rounded_rectangle(box, radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
+    left, right = x0 + 28, x1 - 28
 
-    title_font = _load_font(20, bold=True)
-    body_font = _load_font(15)
-    mono_font = _load_mono_font(14)
-
-    draw.text((x0 + 22, y0 + 18), "2D Cross-Section Profile", fill=TEXT_PRIMARY, font=title_font)
-    draw.text((x0 + 22, y0 + 46), "build_fresnel_profile(params)", fill=TEXT_MUTED, font=mono_font)
-
-    # Profile plot region
-    px0, py0, px1, py1 = x0 + 24, y0 + 95, x1 - 24, y0 + 365
-    draw.rounded_rectangle((px0, py0, px1, py1), radius=10, fill=(10, 14, 22), outline=(36, 46, 64))
-
+    draw.text((left, y0 + 24), "Cross-section", fill=TEXT_PRIMARY, font=_load_font(20))
     half_prof = build_fresnel_profile(params)
-    # Mirror profile around r = 0 for a full symmetric cross-section
-    left_pts = [(-r, z) for r, z in reversed(half_prof[:-1])]
-    full_pts = half_prof[:-1] + left_pts
+    scale = (right - left) / (2.0 * params.radius)
+    cx, base_y = (left + right) / 2, y0 + 118
+    outline = half_prof + [(-r, z) for r, z in reversed(half_prof)]
+    poly = [(cx + r * scale, base_y - z * scale) for r, z in outline]
+    draw.polygon(poly, fill=(52, 128, 134))
+    draw.line([*poly, poly[0]], fill=(165, 240, 242), width=1)
 
-    r_max = params.radius
-    z_max = max(z for _, z in half_prof)
-    pad_x = 28
-    plot_w = (px1 - px0) - 2 * pad_x
-    scale_x = plot_w / (2.0 * r_max)
-    # Exaggerate Z slightly for clarity if very thin
-    scale_y = min(scale_x * 1.45, ((py1 - py0) - 96) / max(z_max, 1e-6))
-    cx = (px0 + px1) * 0.5
-    base_y = py1 - 54
+    dim_y = base_y + 18
+    draw.line((left, dim_y, right, dim_y), fill=TEXT_MUTED)
+    for x in (left, right):
+        draw.line((x, dim_y - 5, x, dim_y + 5), fill=TEXT_MUTED)
+    draw.text(
+        (cx, dim_y + 10),
+        f"{2 * params.radius:.2f} m, {params.rings} zones",
+        fill=TEXT_MUTED,
+        font=_load_font(15),
+        anchor="ma",
+    )
 
-    # Optical axis dashed line
-    for yy in range(py0 + 20, py1 - 18, 12):
-        draw.line((cx, yy, cx, min(yy + 6, py1 - 18)), fill=(58, 74, 98), width=1)
-
-    poly = [(cx + r * scale_x, base_y - z * scale_y) for r, z in full_pts]
-    draw.polygon(poly, fill=(52, 128, 134), outline=(145, 232, 235))
-    draw.line(poly + [poly[0]], fill=(165, 240, 242), width=2)
-
-    # Highlight base thickness plane
-    z_base_y = base_y - params.base_thickness * scale_y
-    draw.line((px0 + 18, z_base_y, px1 - 18, z_base_y), fill=(96, 145, 160), width=1)
-
-    # Dimension arrows / labels
-    draw.line((cx - r_max * scale_x, base_y + 20, cx + r_max * scale_x, base_y + 20), fill=TEXT_MUTED, width=1)
-    draw.text((cx - 46, base_y + 25), f"D = {2 * r_max:.2f} m", fill=TEXT_PRIMARY, font=mono_font)
-    draw.text((px0 + 12, py0 + 10), f"{params.rings} concentric zones (bull's-eye + prisms)", fill=ACCENT_CYAN, font=body_font)
-
-    # Optical metadata block
     n_r, n_g, n_b = preset.optical.rgb_ior()
-    f0 = preset.optical.fresnel_f0()
     tr, tg, tb = preset.optical.transmittance_rgb(0.05)
-
-    meta_y = py1 + 26
-    draw.text((x0 + 24, meta_y), "Glass Preset", fill=ACCENT_CYAN, font=_load_font(16, bold=True))
-    meta_y += 28
-    rows = [
-        ("Preset ID", preset.id),
-        ("Name", preset.name),
-        ("n_d / V_d", f"{preset.optical.n_d:.4f} / {preset.optical.abbe_d:.1f}"),
-        ("n_R, n_G, n_B", f"{n_r:.4f}, {n_g:.4f}, {n_b:.4f}"),
-        ("Fresnel F0", f"{f0:.4f} ({f0 * 100:.2f}%)"),
-        ("T @ 5 cm (RGB)", f"({tr:.2f}, {tg:.2f}, {tb:.2f})"),
-        ("R_c / base_t", f"{params.curvature_radius:.2f} m / {params.base_thickness:.3f} m"),
-        ("Draft angle", f"{params.draft_angle_deg:.1f} deg"),
+    sections = [
+        (
+            "Glass",
+            [
+                ("Preset", preset.id),
+                ("Index n_d", f"{preset.optical.n_d:.3f}"),
+                ("Abbe number V_d", f"{preset.optical.abbe_d:.1f}"),
+                ("Index R / G / B", f"{n_r:.4f} / {n_g:.4f} / {n_b:.4f}"),
+                ("Reflectance F0", f"{preset.optical.fresnel_f0() * 100:.1f} %"),
+                ("Transmission, 5 cm", f"{tr:.2f} / {tg:.2f} / {tb:.2f}"),
+            ],
+        ),
+        (
+            "Geometry",
+            [
+                ("Curvature radius", f"{params.curvature_radius:.2f} m"),
+                ("Base thickness", f"{params.base_thickness * 1000:.0f} mm"),
+                ("Draft angle", f"{params.draft_angle_deg:.1f} deg"),
+            ],
+        ),
     ]
-    for label, val in rows:
-        draw.text((x0 + 24, meta_y), label, fill=TEXT_MUTED, font=body_font)
-        draw.text((x0 + 158, meta_y), val, fill=TEXT_PRIMARY, font=mono_font)
-        meta_y += 30
+    y = dim_y + 62
+    for title, rows in sections:
+        draw.text((left, y), title, fill=TEXT_PRIMARY, font=_load_font(20))
+        y += 36
+        for label, value in rows:
+            draw.line((left, y, right, y), fill=(36, 46, 64))
+            draw.text((left, y + 9), label, fill=TEXT_MUTED, font=_load_font(15))
+            draw.text((right, y + 9), value, fill=TEXT_PRIMARY, font=_load_font(15), anchor="ra")
+            y += 36
+        y += 24
 
 
 def render_fresnel_preview(out_path: Path) -> None:
-    preset = load_glass_preset(GLASS_DIR / "soda_lime_lighthouse.yaml")
+    preset = load_glass_preset(GLASS_DIR / "historical_handcast.yaml")
     params = FresnelParams(
         radius=0.5,
         curvature_radius=0.78,
         rings=7,
         base_thickness=0.055,
-        segments=64,
-        radial_subdivisions=4,
-        draft_angle_deg=2.0,
+        draft_angle_deg=preset.quality_noise.draft_angle_deg,
     )
 
     canvas = Image.new("RGB", (1400, 820), BG_DARK)
     draw = ImageDraw.Draw(canvas)
-
-    # Header
-    draw.text((34, 24), "Single Fresnel Lens Preview", fill=TEXT_PRIMARY, font=_load_font(30, bold=True))
-    draw.text(
-        (34, 64),
-        "Soda-Lime Lighthouse Glass  |  Refraction Raytrace with Caustics + Stepped Dioptric Cross-Section",
-        fill=TEXT_MUTED,
-        font=_load_font(16),
-    )
+    draw.text((34, 24), "Fresnel Lens", fill=TEXT_PRIMARY, font=_load_font(30))
+    draw.text((34, 66), preset.name, fill=TEXT_MUTED, font=_load_font(16))
 
     rw, rh = 890, 680
     render_img = Image.fromarray(LensTracer(_fresnel_zone_data(params), preset).render(rw, rh))
@@ -300,9 +252,7 @@ def render_fresnel_preview(out_path: Path) -> None:
     ImageDraw.Draw(corner_mask).rounded_rectangle((0, 0, rw - 1, rh - 1), radius=12, fill=255)
     draw.rounded_rectangle((32, 106, 35 + rw, 109 + rh), radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
     canvas.paste(render_img, (34, 108), corner_mask)
-
-    # Right cross-section + specs panel
-    _draw_fresnel_cross_section(draw, (944, 106, 1368, 790), params, preset)
+    _draw_fresnel_cross_section(draw, (944, 106, 1368, 789), params, preset)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out_path)
@@ -498,9 +448,9 @@ def _draw_dispersion_ray_diagram(
     draw.rounded_rectangle(box, radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
     draw.text(
         (x0 + 20, y0 + 12),
-        f"RGB Dispersion Ray Trace ({preset.id}: n_R/G/B from YAML)",
+        "Ray paths, N-SF11",
         fill=TEXT_PRIMARY,
-        font=_load_font(17, bold=True),
+        font=_load_font(17),
     )
 
     data = _fresnel_zone_data(params)
@@ -582,15 +532,15 @@ def _draw_dispersion_table(
 ) -> None:
     x0, y0, x1, y1 = box
     draw.rounded_rectangle(box, radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
-    draw.text((x0 + 20, y0 + 12), "YAML Optical Dispersion Summary (C / d / F lines)", fill=TEXT_PRIMARY, font=_load_font(17, bold=True))
+    draw.text((x0 + 20, y0 + 12), "Refractive index by wavelength", fill=TEXT_PRIMARY, font=_load_font(17))
 
-    mono = _load_mono_font(14)
-    mono_b = _load_font(14, bold=True)
-    cols = (x0 + 20, x0 + 240, x0 + 325, x0 + 410, x0 + 495, x0 + 580, x0 + 670)
+    mono = _load_font(14)
+    mono_b = _load_font(14)
+    cols = (x0 + 20, x0 + 320, x0 + 420, x0 + 520, x0 + 620, x1 - 20)
     hy = y0 + 50
-    headers = ("Preset ID", "n_R(656)", "n_G(588)", "n_B(486)", "n_B-n_R", "V_d")
+    headers = ("Preset", "656 nm", "588 nm", "486 nm", "B - R", "V_d")
     for cx, h in zip(cols, headers):
-        draw.text((cx, hy), h, fill=ACCENT_CYAN, font=mono_b)
+        draw.text((cx, hy), h, fill=ACCENT_CYAN, font=mono_b, anchor="la" if cx == cols[0] else "ra")
     draw.line((x0 + 18, hy + 24, x1 - 18, hy + 24), fill=PANEL_BORDER, width=1)
 
     ry = hy + 36
@@ -599,7 +549,7 @@ def _draw_dispersion_table(
         vals = (p.id, f"{nr:.4f}", f"{ng:.4f}", f"{nb:.4f}", f"{nb - nr:.4f}", f"{p.optical.computed_abbe_d():.1f}")
         for cx, v in zip(cols, vals):
             color = TEXT_PRIMARY if cx == cols[0] else (ACCENT_RED if p.optical.abbe_d < 35 and cx == cols[5] else TEXT_MUTED)
-            draw.text((cx, ry), v, fill=color, font=mono)
+            draw.text((cx, ry), v, fill=color, font=mono, anchor="la" if cx == cols[0] else "ra")
         ry += 28
 
 
@@ -640,23 +590,23 @@ def render_chromatic_aberration_preview(out_path: Path) -> None:
     # Header
     draw.text(
         (32, 20),
-        "Chromatic Aberration (RGB Dispersion Raytrace)",
+        "Chromatic Aberration",
         fill=TEXT_PRIMARY,
-        font=_load_font(29, bold=True),
+        font=_load_font(29),
     )
     draw.text(
         (32, 58),
-        "Real Snell raytracing at Fraunhofer R (656.3 nm), G (587.6 nm), B (486.1 nm) using YAML preset (n_R, n_G, n_B)",
+        "Ray traced at 656.3 nm (R), 587.6 nm (G) and 486.1 nm (B)",
         fill=TEXT_MUTED,
         font=_load_font(15),
     )
 
     # Left panel: Fresnel lens chromatic aberration
     draw.rounded_rectangle((30, 96, 594, 684), radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
-    draw.text((48, 110), "Fresnel Lens - N-SF11 Dense Flint", fill=TEXT_PRIMARY, font=_load_font(19, bold=True))
+    draw.text((48, 110), "Fresnel lens, N-SF11 dense flint", fill=TEXT_PRIMARY, font=_load_font(19))
     draw.text(
         (48, 136),
-        f"n_d = {fresnel_preset.optical.n_d:.4f}  |  V_d = {fresnel_preset.optical.abbe_d:.2f} (strong prism fringing)",
+        f"n_d = {fresnel_preset.optical.n_d:.4f}  |  V_d = {fresnel_preset.optical.abbe_d:.2f}",
         fill=ACCENT_CYAN,
         font=_load_font(14),
     )
@@ -669,13 +619,13 @@ def render_chromatic_aberration_preview(out_path: Path) -> None:
     draw.rounded_rectangle((616, 96, 1570, 684), radius=14, fill=PANEL_BG, outline=PANEL_BORDER, width=2)
     draw.text(
         (638, 110),
-        f"Eyeglass Lens Comparison (Identical Power: {power_d:+.1f} D Negative Meniscus)",
+        f"Eyeglass lenses, {power_d:+.1f} D each",
         fill=TEXT_PRIMARY,
-        font=_load_font(19, bold=True),
+        font=_load_font(19),
     )
     draw.text(
         (638, 136),
-        "White-on-dark test grid behind lens  |  3x outer-edge crop below highlights lateral color fringing",
+        "Test grid behind the lens, with the outer edge enlarged below",
         fill=TEXT_MUTED,
         font=_load_font(14),
     )
@@ -684,8 +634,8 @@ def render_chromatic_aberration_preview(out_path: Path) -> None:
     eye_mr174, crop_mr174 = _trace_eyeglass_dispersion(356 * CHART_SUPERSAMPLE, mr174_params, mr174_preset)
 
     cards = [
-        (648, eye_cr39, crop_cr39, cr39_preset, "Low dispersion (CR-39)", ACCENT_GREEN),
-        (1118, eye_mr174, crop_mr174, mr174_preset, "High dispersion (MR-174)", ACCENT_RED),
+        (638, eye_cr39, crop_cr39, cr39_preset, "Low dispersion", ACCENT_GREEN),
+        (1192, eye_mr174, crop_mr174, mr174_preset, "High dispersion", ACCENT_RED),
     ]
     for cx, img, crop, preset, subtitle, badge_col in cards:
         canvas.paste(img.resize((356, 356), Image.Resampling.BOX), (cx, 168))
@@ -694,15 +644,15 @@ def render_chromatic_aberration_preview(out_path: Path) -> None:
         crop_big = crop.resize((132, 132), Image.Resampling.LANCZOS)
         canvas.paste(crop_big, (cx + 224, 536))
         draw.rectangle((cx + 224, 536, cx + 356, 668), outline=badge_col, width=2)
-        draw.text((cx, 540), f"{preset.name.split('(')[0].strip()}", fill=TEXT_PRIMARY, font=_load_font(16, bold=True))
-        draw.text((cx, 566), subtitle, fill=badge_col, font=_load_font(14, bold=True))
+        draw.text((cx, 540), f"{preset.name.split('(')[0].strip()}", fill=TEXT_PRIMARY, font=_load_font(16))
+        draw.text((cx, 566), subtitle, fill=badge_col, font=_load_font(14))
         draw.text(
             (cx, 592),
             f"n_d = {preset.optical.n_d:.3f}  |  V_d = {preset.optical.abbe_d:.1f}",
             fill=TEXT_MUTED,
-            font=_load_mono_font(13),
+            font=_load_font(13),
         )
-        draw.text((cx, 616), "3x outer edge ->", fill=TEXT_MUTED, font=_load_mono_font(13))
+        draw.text((cx, 616), "Enlarged edge", fill=TEXT_MUTED, font=_load_font(13))
 
     # Bottom strip: Dispersion ray trace + YAML optical table
     _draw_dispersion_ray_diagram(draw, (30, 702, 810, 916), fresnel_params, fresnel_preset)
