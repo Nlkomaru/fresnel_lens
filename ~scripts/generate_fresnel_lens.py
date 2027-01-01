@@ -1,7 +1,11 @@
+# /// script
+# requires-python = "==3.13.*"
+# dependencies = ["bpy==5.3.1", "pyyaml"]
+# ///
 """Blender (bpy) script to generate a Fresnel lens mesh and swappable glass material.
 
-Example usage:
-    blender --background --python ~scripts/generate_fresnel_lens.py -- \
+Runs on the `bpy` module, so Blender itself is not needed:
+    uv run ~scripts/generate_fresnel_lens.py -- \
         --glass ~scripts/glasses/soda_lime_lighthouse.yaml \
         --output out/fresnel_lens.glb \
         --radius 0.5 --rings 6 --segments 64
@@ -120,13 +124,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _set_socket(node, names: tuple[str, ...], value) -> None:
-    for name in names:
-        if name in node.inputs:
-            node.inputs[name].default_value = value
-            return
-
-
 def build_glass_material(bpy, preset: GlassPreset):
     mat = bpy.data.materials.new(name=f"Glass_{preset.id}")
     mat.use_nodes = True
@@ -139,15 +136,14 @@ def build_glass_material(bpy, preset: GlassPreset):
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     bsdf.location = (200, 0)
 
-    r, g, b = preset.optical.base_tint_rgb
-    _set_socket(bsdf, ("Base Color",), (r, g, b, 1.0))
-    _set_socket(bsdf, ("Roughness",), preset.quality_noise.surface_roughness)
-    _set_socket(bsdf, ("IOR",), preset.optical.n_d)
-    _set_socket(bsdf, ("Transmission Weight", "Transmission"), 1.0)
-
-    # Approximate Blender 4.x+ Dispersion Abbe Number if socket exists
-    _set_socket(bsdf, ("Dispersion Abbe Number",), preset.optical.abbe_d)
-    _set_socket(bsdf, ("Dispersion",), 1.0 / max(preset.optical.abbe_d, 1.0))
+    # Unknown socket names raise KeyError, so a Blender rename cannot go unnoticed.
+    inputs = bsdf.inputs
+    inputs["Base Color"].default_value = (*preset.optical.base_tint_rgb, 1.0)
+    inputs["Roughness"].default_value = preset.quality_noise.surface_roughness
+    inputs["IOR"].default_value = preset.optical.n_d
+    inputs["Transmission Weight"].default_value = 1.0
+    inputs["Transmission Dispersion Scale"].default_value = 1.0
+    inputs["Transmission Dispersion Abbe Number"].default_value = preset.optical.abbe_d
 
     # Procedural surface waviness bump from quality_noise
     if preset.quality_noise.waviness_amplitude > 0.0:
@@ -176,9 +172,8 @@ def build_glass_material(bpy, preset: GlassPreset):
     if vol_density > 0.0:
         vol_abs = nt.nodes.new("ShaderNodeVolumeAbsorption")
         vol_abs.location = (200, -320)
-        # Convert absorption coefficients to an approximate unit-path transmission tint
-        tr, tg, tb = preset.optical.transmittance_rgb(0.15)
-        vol_abs.inputs["Color"].default_value = (tr, tg, tb, 1.0)
+        # Blender absorbs density * (1 - color) per meter
+        vol_abs.inputs["Color"].default_value = (*(1.0 - a / vol_density for a in (ar, ag, ab)), 1.0)
         vol_abs.inputs["Density"].default_value = vol_density
         nt.links.new(vol_abs.outputs["Volume"], out.inputs["Volume"])
 
@@ -195,6 +190,31 @@ def build_glass_material(bpy, preset: GlassPreset):
     mat["quality_bubble_density"] = preset.quality_noise.bubble_density
 
     return mat
+
+
+def add_lens_object(bpy, name: str, verts, faces, preset: GlassPreset, bevel_width: float):
+    """Add the mesh to the scene with smooth shading, beveled edges and its glass material."""
+    mesh = bpy.data.meshes.new(f"{name}Mesh")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+
+    obj = bpy.data.objects.new(f"{name}_{preset.id}", mesh)
+    bpy.context.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+
+    if bevel_width > 0.0:
+        bevel = obj.modifiers.new(name="EdgeBevel", type="BEVEL")
+        bevel.width = bevel_width
+        bevel.segments = 2
+        bevel.limit_method = "ANGLE"
+        bevel.angle_limit = 0.523599  # 30 deg
+        bpy.ops.object.modifier_apply(modifier=bevel.name)
+
+    obj.data.materials.append(build_glass_material(bpy, preset))
+    return obj
 
 
 def main() -> None:
@@ -225,8 +245,7 @@ def main() -> None:
             radial_subdivisions=max(args.radial_subdivisions, 16),
         )
         verts, faces = build_eyeglass_mesh(eyeglass_params)
-        mesh_name = "EyeglassLensMesh"
-        obj_name = f"EyeglassLens_{preset.id}"
+        name = "EyeglassLens"
         geom_info = f"rf={args.front_radius:.4f}m, rb={rb:.4f}m"
     else:
         rc = args.curvature_radius
@@ -248,36 +267,13 @@ def main() -> None:
             draft_angle_deg=draft_angle,
         )
         verts, faces = build_revolution_mesh(params)
-        mesh_name = "FresnelLensMesh"
-        obj_name = f"FresnelLens_{preset.id}"
+        name = "FresnelLens"
         geom_info = f"rc={rc:.4f}m"
 
     # Reset scene to a clean state
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
-    mesh = bpy.data.meshes.new(mesh_name)
-    mesh.from_pydata(verts, [], faces)
-    mesh.update()
-
-    obj = bpy.data.objects.new(obj_name, mesh)
-    bpy.context.collection.objects.link(obj)
-    bpy.context.view_layer.objects.active = obj
-    obj.select_set(True)
-
-    # Smooth shading across curved rings while keeping crisp edges via sharp angle or bevel
-    for poly in mesh.polygons:
-        poly.use_smooth = True
-
-    if bevel_width > 0.0:
-        bevel = obj.modifiers.new(name="EdgeBevel", type="BEVEL")
-        bevel.width = bevel_width
-        bevel.segments = 2
-        bevel.limit_method = "ANGLE"
-        bevel.angle_limit = 0.523599  # 30 deg
-        bpy.ops.object.modifier_apply(modifier=bevel.name)
-
-    mat = build_glass_material(bpy, preset)
-    obj.data.materials.append(mat)
+    add_lens_object(bpy, name, verts, faces, preset, bevel_width)
 
     out_path = args.output.resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
