@@ -53,9 +53,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.13"
-          # `*scripts` because a leading `~` is special in globs
-          cache-dependency-glob: "*scripts/*.py.lock"
+          # Downloading bpy is as fast as restoring its 400 MB cache
+          enable-cache: false
 
       - name: Verify presets and geometry
         run: uv run --with pyyaml python ~scripts/verify_scripts.py

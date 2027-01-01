@@ -2,6 +2,10 @@ name: Preview Docs
 
 on:
   pull_request:
+  # Only `preview-images` runs here: caches made on main are shared with every PR.
+  push:
+    branches: [main]
+    paths: ["~scripts/**"]
 
 permissions:
   contents: read
@@ -9,7 +13,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: preview-${{ github.event.pull_request.number }}
+  group: preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -98,9 +102,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.render-cache.outputs.cache-hit != 'true'
         with:
-          python-version: "3.13"
-          # Same key as the `scripts` job in check.yml, which fills the cache on main
-          cache-dependency-glob: "*scripts/*.py.lock"
+          # Downloading bpy is as fast as restoring its 400 MB cache
+          enable-cache: false
 
       - name: Render lens previews
         if: steps.render-cache.outputs.cache-hit != 'true'
