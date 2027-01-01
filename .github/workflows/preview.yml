@@ -88,15 +88,15 @@ jobs:
           fi
           latest="$(jq -r '.preview_alias_url // empty' <<<"$result")"
           commit="$(jq -r '.version_url // .preview_url // empty' <<<"$result")"
-          if [ -z "$latest" ] && [ -z "$commit" ]; then
-            echo "No preview URL found in version-upload output: $result"
-            exit 1
-          fi
+          version_id="$(jq -r '.version_id // empty' <<<"$result")"
           {
             printf '### Preview\n\n'
-            [ -n "$latest" ] && printf -- '- Docs: %s\n' "$latest"
-            [ -n "$latest" ] && printf -- '- Typst PDF: %s/typst/fresnel-lens-notes.pdf\n' "${latest%/}"
+            if [ -n "$latest" ]; then
+              printf -- '- Docs: %s\n' "$latest"
+              printf -- '- Typst PDF: %s/typst/fresnel-lens-notes.pdf\n' "${latest%/}"
+            fi
             [ -n "$commit" ] && printf -- '- Version URL: %s\n' "$commit"
+            [ -z "$latest" ] && [ -z "$commit" ] && [ -n "$version_id" ] && printf -- '- Version ID: `%s` (preview URL will appear once `previewUrls: true` is deployed to production)\n' "$version_id"
             printf -- '- Artifacts: `lens-preview-images` (`fresnel_lens.png`, `chromatic_aberration.png`)\n'
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/comment.md" --edit-last --create-if-none
